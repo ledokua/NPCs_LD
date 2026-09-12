@@ -200,36 +200,62 @@ public final class EditorModel {
 
     // ---------------------------------------------------------------- clipboard
 
-    private List<GraphNode> clipNodes = List.of();
-    private List<Edge> clipEdges = List.of();
+    // Static on purpose: each dialog gets its own EditorModel, and the point of the clipboard is
+    // carrying nodes from one dialog into another. Everything in it is immutable, so sharing is safe.
+    private static List<GraphNode> clipNodes = List.of();
+    private static List<Edge> clipEdges = List.of();
 
-    /** Copy nodes (and the edges among them). */
+    /** Copy nodes (and the edges among them). An empty selection keeps the old clipboard. */
     public void copy(java.util.Collection<String> ids) {
         DialogGraph graph = graph();
-        clipNodes = ids.stream().map(graph::node).filter(java.util.Objects::nonNull).toList();
+        List<GraphNode> nodes = ids.stream().map(graph::node).filter(java.util.Objects::nonNull).toList();
+        if (nodes.isEmpty()) return;
+        clipNodes = nodes;
         clipEdges = graph.edges().stream().filter(e -> ids.contains(e.fromNode()) && ids.contains(e.toNode())).toList();
     }
 
     public boolean hasClipboard() { return !clipNodes.isEmpty(); }
 
-    /** Paste as brand-new nodes with fresh ids, offset; returns the new ids. */
+    /**
+     * Paste as new nodes, offset from where they were copied. An id is kept when it is free here (a
+     * hand-picked id survives the trip into another dialog) and freshened on a clash; the edges among
+     * the copied nodes come along. Pins are dropped when pasting at root — they only mean something
+     * inside a group, where a pasted pin becomes a new port. Returns the new ids.
+     */
     public List<String> paste(float dx, float dy) {
-        if (clipNodes.isEmpty()) return List.of();
+        List<GraphNode> nodes = path.isEmpty() ? clipNodes.stream().filter(n -> !isPin(n)).toList() : clipNodes;
+        if (nodes.isEmpty()) return List.of();
         java.util.Map<String, String> remap = new java.util.HashMap<>();
         DialogGraph g = graph();
         List<String> created = new ArrayList<>();
-        for (GraphNode n : clipNodes) {
-            String base = n.id().replaceAll("_\\d+$", "");
-            String id = freshIdIn(g, base);
+        for (GraphNode n : nodes) {
+            String id = g.node(n.id()) == null ? n.id() : freshIdIn(g, n.id().replaceAll("_\\d+$", ""));
             remap.put(n.id(), id);
             GraphNode copy = n.withId(id).withPos(new NodePos(n.pos().x() + dx, n.pos().y() + dy));
             g = g.withNode(copy);
             created.add(id);
         }
-        for (Edge e : clipEdges) g = g.withEdge(new Edge(remap.get(e.fromNode()), e.fromPort(), remap.get(e.toNode()), e.toPort(),
-                e.points().stream().map(pt -> new NodePos(pt.x() + dx, pt.y() + dy)).toList()));
+        for (Edge e : clipEdges) {
+            String from = remap.get(e.fromNode()), to = remap.get(e.toNode());
+            if (from == null || to == null) continue; // touched a pin dropped at root
+            g = g.withEdge(new Edge(from, e.fromPort(), to, e.toPort(),
+                    e.points().stream().map(pt -> new NodePos(pt.x() + dx, pt.y() + dy)).toList()));
+        }
         edit(g);
         return created;
+    }
+
+    /** Paste with the copied selection's centre at a world point (its internal layout is kept). */
+    public List<String> pasteAt(float x, float y) {
+        if (clipNodes.isEmpty()) return List.of();
+        float cx = 0, cy = 0;
+        for (GraphNode n : clipNodes) { cx += n.pos().x(); cy += n.pos().y(); }
+        return paste(x - cx / clipNodes.size(), y - cy / clipNodes.size());
+    }
+
+    private static boolean isPin(GraphNode n) {
+        return n instanceof net.ledok.npcsld.dialog.node.InputPinNode
+                || n instanceof net.ledok.npcsld.dialog.node.OutputPinNode;
     }
 
     private String freshIdIn(DialogGraph g, String prefix) {

@@ -674,8 +674,9 @@ public final class GraphEditorScreen extends CanvasScreen {
         if (ctrl && key == 89) { model.redo(); return true; }                                 // Ctrl+Y
         if (ctrl && key == 83) { if (Screen.hasShiftDown()) saveAs(); else save(); return true; } // Ctrl+S / Ctrl+Shift+S
         if (ctrl && key == 67) { view.copySelection(); return true; }                          // Ctrl+C
+        if (ctrl && key == 88) { view.cutSelection(); return true; }                           // Ctrl+X
         if (ctrl && key == 86) { view.paste(); return true; }                                  // Ctrl+V
-        if (ctrl && key == 68) { view.copySelection(); view.paste(); return true; }            // Ctrl+D duplicate
+        if (ctrl && key == 68) { view.duplicate(); return true; }                              // Ctrl+D duplicate
         if (ctrl && key == 65) { view.selectIds(model.graph().nodes().keySet()); return true; } // Ctrl+A
         if (ctrl && key == 71) { groupSelection(); return true; }                                // Ctrl+G
         return false;

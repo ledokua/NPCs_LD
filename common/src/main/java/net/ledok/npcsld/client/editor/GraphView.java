@@ -396,10 +396,35 @@ public final class GraphView extends CanvasGroup implements Interactive {
 
     public void copySelection() { model.copy(selection); }
 
+    /** Ctrl+X: the selection moves to the clipboard (paste it into this dialog or any other). */
+    public void cutSelection() {
+        if (selection.isEmpty()) return;
+        model.copy(selection);
+        deleteSelected();
+    }
+
+    /** Ctrl+V: paste centred under the cursor (view centre before the mouse ever moved). */
     public void paste() {
-        List<String> created = model.paste(24, 24);
+        float[] at;
+        if (Float.isNaN(lastMouseWorldX)) {
+            float[] r = localToRoot(viewWidth / 2, viewHeight / 2);
+            at = toWorld(r[0], r[1]);
+        } else at = new float[] { lastMouseWorldX, lastMouseWorldY };
+        selectCreated(model.pasteAt(at[0], at[1]));
+    }
+
+    /** Ctrl+D: a copy right next to the original (it lands on the clipboard like a copy). */
+    public void duplicate() {
+        model.copy(selection);
+        selectCreated(model.paste(24, 24));
+    }
+
+    private void selectCreated(List<String> created) {
         if (!created.isEmpty()) selectIds(created);
     }
+
+    /** Where the cursor last hovered, in world units — paste targets it. NaN until the first move. */
+    private float lastMouseWorldX = Float.NaN, lastMouseWorldY = Float.NaN;
 
     // Drag state: where each selected thing started, plus the raw (unsnapped) distance dragged so far.
     // Snapping applies to origin + accumulated delta, so widgets jump cell to cell live without drifting.
@@ -890,7 +915,9 @@ public final class GraphView extends CanvasGroup implements Interactive {
         } else {
             menu.item("Open", () -> openNode(w.node().id()));
         }
-        menu.item("Delete", this::deleteSelected)
+        menu.item("Copy", this::copySelection)
+                .item("Cut", this::cutSelection)
+                .item("Delete", this::deleteSelected)
                 .item("Disconnect all", () -> {
                     DialogGraph g = model.graph();
                     for (Edge e : g.outgoing(w.node().id())) g = g.withoutEdge(e);
@@ -915,6 +942,7 @@ public final class GraphView extends CanvasGroup implements Interactive {
         for (NodeFactory.Entry e : NodeFactory.PALETTE) {
             if (NodeFactory.availableAt(e.type(), insideGroup)) menu.item("Add " + e.label(), () -> addNodeAt(e.type(), w[0], w[1]));
         }
+        if (model.hasClipboard()) menu.item("Paste", () -> selectCreated(model.pasteAt(w[0], w[1])));
         menu.item("Reset view", () -> { world.transform.translate(40, 40).scale(1); gridOx = gridOy = 0; });
         menu.open(c, rootX, rootY);
     }
@@ -923,7 +951,12 @@ public final class GraphView extends CanvasGroup implements Interactive {
 
     @Override
     public boolean onMouseMove(float x, float y) {
-        if (isWireSticky()) { float[] root = localToRoot(x, y); updateWire(root[0], root[1]); }
+        float[] root = localToRoot(x, y);
+        // Tracked in world units: zooming is about the cursor, so the point stays put between moves.
+        float[] w = toWorld(root[0], root[1]);
+        lastMouseWorldX = w[0];
+        lastMouseWorldY = w[1];
+        if (isWireSticky()) updateWire(root[0], root[1]);
         return false;
     }
 

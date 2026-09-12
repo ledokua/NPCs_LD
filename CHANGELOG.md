@@ -2,7 +2,21 @@
 
 ## Unreleased
 
+### Editor
+- **The clipboard carries across dialogs**: copy or cut (new: Ctrl+X, also on the node right-click
+  menu) nodes — groups included, with everything inside them — open another dialog and paste. Hand-
+  picked node ids survive the trip when they're free in the target; clashes get freshened as before.
+  Ctrl+V now pastes centred under the cursor (the empty-canvas right-click menu grows a Paste entry),
+  while Ctrl+D still duplicates next to the original. Pins are dropped when pasting at root — they
+  only mean something inside a group, where a pasted pin becomes a new port.
+
 ### Fixes
+- **Dialogs are sized to the window, not to the GUI scale.** A style's `placement.scale` now reads as
+  "this big at GUI scale 2 on a 1080p window" and the panel keeps that fraction of the screen at any
+  other GUI scale or resolution — it used to follow the GUI scale like the hotbar, ballooning over
+  other mods' screens at scale 3+ and shrinking at 1. Applies to `screen`, `pinned` and
+  `world_anchored` panels; `in_world` is sized in blocks and unchanged. GUI-scale changes and window
+  resizes mid-line re-derive the size live.
 - **Pinned dialogs no longer cover the pause menu** — nor anything reached from it: stepping into
   Settings used to bring the overlay back on top, because the options screens can't be told apart from
   a quest book by class. The first sight of the pause menu now latches until the player is back in the
