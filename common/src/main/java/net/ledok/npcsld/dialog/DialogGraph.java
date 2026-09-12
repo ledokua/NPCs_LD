@@ -19,14 +19,6 @@ import java.util.stream.Collectors;
  * Immutable value object with a Codec; the file name in the datapack is its id.
  */
 public final class DialogGraph {
-    public static final Codec<DialogGraph> CODEC = Codec.lazyInitialized(() -> RecordCodecBuilder.create(i -> i.group(
-            Codec.STRING.optionalFieldOf("title").forGetter(g -> g.title),
-            Codec.STRING.optionalFieldOf("comment").forGetter(g -> g.comment),
-            NODES_CODEC.fieldOf("nodes").forGetter(g -> List.copyOf(g.nodes.values())),
-            Edge.CODEC.listOf().optionalFieldOf("edges", List.of()).forGetter(g -> g.edges),
-            EntryEdge.CODEC.listOf().optionalFieldOf("entries", List.of()).forGetter(g -> g.entries)
-    ).apply(i, DialogGraph::new)));
-
     /** Node ids must be unique: a duplicate is a codec error rather than a silent overwrite. */
     private static final Codec<List<GraphNode>> NODES_CODEC = GraphNode.CODEC.listOf().validate(list -> {
         java.util.Set<String> seen = new java.util.HashSet<>();
@@ -35,6 +27,14 @@ public final class DialogGraph {
         }
         return com.mojang.serialization.DataResult.success(list);
     });
+
+    public static final Codec<DialogGraph> CODEC = Codec.lazyInitialized(() -> RecordCodecBuilder.create(i -> i.group(
+            Codec.STRING.optionalFieldOf("title").forGetter(g -> g.title),
+            Codec.STRING.optionalFieldOf("comment").forGetter(g -> g.comment),
+            NODES_CODEC.fieldOf("nodes").forGetter(g -> List.copyOf(g.nodes.values())),
+            Edge.CODEC.listOf().optionalFieldOf("edges", List.of()).forGetter(g -> g.edges),
+            EntryEdge.CODEC.listOf().optionalFieldOf("entries", List.of()).forGetter(g -> g.entries)
+    ).apply(i, DialogGraph::new)));
 
     private final Optional<String> title;
     private final Optional<String> comment;

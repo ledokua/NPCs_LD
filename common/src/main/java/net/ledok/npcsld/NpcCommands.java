@@ -78,8 +78,6 @@ final class NpcCommands {
                                 .then(Commands.literal("auto").executes(ctx -> apply(ctx, d -> d.withModel(ModelType.AUTO))))
                                 .then(Commands.literal("classic").executes(ctx -> apply(ctx, d -> d.withModel(ModelType.CLASSIC))))
                                 .then(Commands.literal("slim").executes(ctx -> apply(ctx, d -> d.withModel(ModelType.SLIM)))))
->>>
-
                         .then(Commands.literal("dialog")
                                 .then(Commands.literal("none").executes(ctx -> apply(ctx, d -> d.withDialog(Optional.empty()))))
                                 .then(Commands.argument("value", ResourceLocationArgument.id()).suggests(DIALOGS)
@@ -120,8 +118,6 @@ final class NpcCommands {
             String name, A valueArg, java.util.function.Function<CommandContext<CommandSourceStack>, UnaryOperator<NpcData>> change) {
         return Commands.literal(name).then(valueArg.executes(ctx -> apply(ctx, change.apply(ctx))));
     }
-
->>>
 
     private static NpcEntity npc(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         Entity e = EntityArgument.getEntity(ctx, "npc");
