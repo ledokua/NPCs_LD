@@ -40,6 +40,8 @@ public final class ClientDialogState {
     private static boolean screenLost;
     /** The level the conversation belongs to; nothing else notices when the player leaves a world. */
     private static @Nullable net.minecraft.client.multiplayer.ClientLevel dialogLevel;
+    /** The player pressed Esc and has not returned to the game yet — pause menu or anything reached from it. */
+    private static boolean inPauseChain;
 
     private ClientDialogState() {}
 
@@ -115,8 +117,20 @@ public final class ClientDialogState {
             // The pause menu is the exception: Esc means "step away from the game", so there the overlay
             // drops to the HUD layer and dims underneath like the hotbar.
             overlay = CanvasOverlay.show(presentation.canvas(), placement, pinned ? null : new InWorldInput());
-            if (pinned) overlay.overScreens(s -> !(s instanceof net.minecraft.client.gui.screens.PauseScreen));
+            if (pinned) overlay.overScreens(ClientDialogState::drawsOverScreen);
         }
+    }
+
+    /**
+     * Whether a pinned overlay stays above the given screen. Not just {@code !(s instanceof PauseScreen)}:
+     * clicking Options replaces the pause menu with screens we cannot tell from a quest book by class, so
+     * the first sight of the pause menu latches "the player stepped away" and the overlay stays underneath
+     * everything Esc leads to — settings, controls, resource packs — until {@link #tickOverlay} sees the
+     * player back in the game with no screen open.
+     */
+    private static boolean drawsOverScreen(net.minecraft.client.gui.screens.Screen s) {
+        if (s instanceof net.minecraft.client.gui.screens.PauseScreen) inPauseChain = true;
+        return !inPauseChain;
     }
 
     /**
@@ -193,6 +207,8 @@ public final class ClientDialogState {
     /** Overlay canvases need per-frame ticking; called from the HUD render hook. */
     public static void tickOverlay(float partialTick) {
         Minecraft mc = Minecraft.getInstance();
+        // No screen at all means the player is back in the game: the Esc chain is over.
+        if (mc.screen == null) inPauseChain = false;
         if (dialogLevel != null && mc.level != dialogLevel) {
             // Nothing clears these statics when the player leaves a world, and entity ids are reused — a
             // stale dialog would otherwise reattach itself to whatever holds its NPC's id in the next one.

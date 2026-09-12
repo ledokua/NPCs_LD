@@ -3,10 +3,16 @@
 ## Unreleased
 
 ### Fixes
-- **Pinned dialogs no longer cover the pause menu.** They still draw over gameplay screens (crafting
-  table, quest book, inventory) so the instruction stays visible, but Esc means "step away from the
-  game" — under the pause menu the overlay now dims like the rest of the HUD instead of hovering over
-  the buttons. (Needs VectorLib 0.2.2's screen-filtered `overScreens`.)
+- **Pinned dialogs no longer cover the pause menu** — nor anything reached from it: stepping into
+  Settings used to bring the overlay back on top, because the options screens can't be told apart from
+  a quest book by class. The first sight of the pause menu now latches until the player is back in the
+  game with no screen open. Pinned lines still draw over gameplay screens (crafting table, quest book,
+  inventory) so the instruction stays visible, but Esc means "step away from the game" — everything
+  behind it dims the overlay like the rest of the HUD. (Needs VectorLib 0.2.2's screen-filtered
+  `overScreens`.)
+- `DamageTally` is class-loaded at init instead of first damage. It used to load lazily, and on a
+  no-combat session the `SERVER_STOPPING` hook was its first touch — if the mod jar had been swapped
+  under the running server by then, that read died with a `ZipException` in the shutdown log.
 - Duplicate node ids in a dialog file are a parse error instead of silently keeping the last node.
 - The NPC editor warns when a `config:` style is picked — those are client-side, so other players on a
   server would see the default style. The bundled `npcs_ld:tutorial_pickaxe` now uses the `conditions`

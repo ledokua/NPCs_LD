@@ -103,7 +103,8 @@ with no NPC to hang on (one opened by command) falls back to `screen` and holds 
 **draws on top of other screens** — the crafting table, the inventory, a quest book all open underneath it
 while the instruction stays visible. The one exception is the **pause menu**: Esc means "step away from
 the game", so there the overlay dims underneath it like the rest of the HUD instead of covering the
-buttons. Clicks and keys all go to the game, so a pinned line must carry
+buttons — and it stays underneath everything Esc leads to (settings, controls, resource packs) until
+you are back in the game. Clicks and keys all go to the game, so a pinned line must carry
 `auto_continue` or lead into a Wait For; the validator reminds you. There is no leash and no close button
 either: walking out on one is handled server-side by the Wait For's *abandon radius* below.
 
