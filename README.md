@@ -101,7 +101,9 @@ with no NPC to hang on (one opened by command) falls back to `screen` and holds 
 
 `pinned` hovers at a fixed spot on the HUD (the bundled `npcs_ld:pinned` style puts it mid-right) and
 **draws on top of other screens** — the crafting table, the inventory, a quest book all open underneath it
-while the instruction stays visible. Clicks and keys all go to the game, so a pinned line must carry
+while the instruction stays visible. The one exception is the **pause menu**: Esc means "step away from
+the game", so there the overlay dims underneath it like the rest of the HUD instead of covering the
+buttons. Clicks and keys all go to the game, so a pinned line must carry
 `auto_continue` or lead into a Wait For; the validator reminds you. There is no leash and no close button
 either: walking out on one is handled server-side by the Wait For's *abandon radius* below.
 
@@ -579,7 +581,7 @@ gain a **"from"** dropdown — *Vanilla*, then one group per mod — the moment 
 | Mod | Conditions | Actions |
 |---|---|---|
 | [Pufferfish's Skills](https://modrinth.com/mod/pufferfishs-skills) | skill unlocked / locked · category unlocked · points left / total / spent, level, xp | unlock or lock a skill · give / take points, xp, or a % of the current level (one action, three units; points show under the `npcs_ld:dialog` source) · unlock / lock / reset a category · open the skills screen |
-| [FTB Quests](https://modrinth.com/mod/ftb-quests) | quest completed / started / available (per team) · task completed / started / available · reward claimed — one reward, or every reward of a quest | complete a quest or a single task · **reset** a quest or task (FTB's own reset path — a quest reset clears its tasks and the player's claimed rewards, so claim-then-reset makes a quest repeatable) · claim a reward · open the quest book, optionally on a quest |
+| [FTB Quests](https://modrinth.com/mod/ftb-quests) | quest completed / started / available (per team) · task completed / started / available · reward claimed — one reward, or every reward of a quest | complete a quest, a single task, or a whole **chapter** (every quest in it) · **reset** a quest, task or chapter (FTB's own reset path — a quest reset clears its tasks and the player's claimed rewards, so claim-then-reset makes a quest repeatable; a chapter reset cascades over every quest in it) · claim a reward · open the quest book, optionally on a quest |
 | [Spell Engine](https://modrinth.com/mod/spell-engine) | has spells — any / all / at least N of a picked set, in the held item, the equipped spell book, or anywhere · **spells known (count)** — a counting condition: in a Wait For, "bind N *more* spells from now" · **spells cast** — Wait For only: "cast (these) spells N times", counted from when the wait starts | add or remove a set of spells on the held item or the spell book |
 | [Waystones](https://modrinth.com/mod/waystones) | waystone activated — by name, or any at all · **waystones activated (count)** — a counting condition: in a Wait For, "activate N *more* waystones from now" | activate or forget a waystone for the player · teleport the player to a waystone, free or charging the usual warp costs — all by the waystone's given name, case-insensitive |
 | Economy_LD | balance within a band (at least / at most) · **bought from a shop** — Wait For only: the player buys N items (any, or one item/`#tag`) from any shop | give / take / set balance — a failed take does nothing, so gate paid branches behind a balance condition |

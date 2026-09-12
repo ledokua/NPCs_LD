@@ -140,11 +140,11 @@ public final class FtbQuestsCompat implements NpcsLdAddon {
     // ---------------------------------------------------------------- actions
 
     public enum Target {
-        QUEST, TASK;
+        QUEST, TASK, CHAPTER;
         public static final Codec<Target> CODEC = Codecs.lowercaseEnum(Target.class);
     }
 
-    /** Complete a whole quest (every task filled) or one task. */
+    /** Complete a whole quest (every task filled), one task, or a whole chapter (every quest in it). */
     public record CompleteAction(Target target, String code) implements Action {
         public static final MapCodec<CompleteAction> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
                 Target.CODEC.optionalFieldOf("target", Target.QUEST).forGetter(CompleteAction::target),
@@ -165,15 +165,20 @@ public final class FtbQuestsCompat implements NpcsLdAddon {
                         Task t = f.getTask(id.getAsLong());
                         if (t != null) data.setProgress(t, t.getMaxProgress());
                     }
+                    case CHAPTER -> {
+                        dev.ftb.mods.ftbquests.quest.Chapter c = f.getChapter(id.getAsLong());
+                        if (c != null) for (Quest q : c.getQuests()) for (Task t : q.getTasks()) data.setProgress(t, t.getMaxProgress());
+                    }
                 }
             });
         }
     }
 
     /**
-     * Winds a quest or one task back to zero through FTB's own reset path ({@code forceProgress}), the
-     * same thing its "reset progress" admin command does — a quest reset clears its tasks and the
-     * player's claimed rewards too. The repeatable-quest loop: claim rewards, then reset.
+     * Winds a quest, one task or a whole chapter back to zero through FTB's own reset path
+     * ({@code forceProgress}), the same thing its "reset progress" admin command does — a quest reset
+     * clears its tasks and the player's claimed rewards too, and a chapter reset cascades over every
+     * quest in it. The repeatable-quest loop: claim rewards, then reset.
      */
     public record ResetAction(Target target, String code) implements Action {
         public static final MapCodec<ResetAction> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -189,6 +194,7 @@ public final class FtbQuestsCompat implements NpcsLdAddon {
                 QuestObjectBase o = switch (target) {
                     case QUEST -> f.getQuest(id.getAsLong());
                     case TASK -> f.getTask(id.getAsLong());
+                    case CHAPTER -> f.getChapter(id.getAsLong()); // forceProgress cascades to every quest in it
                 };
                 if (o != null) o.forceProgress(data, new ProgressChange(o, ctx.player().getUUID()).setReset(true));
             });

@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Fixes
+- **Pinned dialogs no longer cover the pause menu.** They still draw over gameplay screens (crafting
+  table, quest book, inventory) so the instruction stays visible, but Esc means "step away from the
+  game" — under the pause menu the overlay now dims like the rest of the HUD instead of hovering over
+  the buttons. (Needs VectorLib 0.2.2's screen-filtered `overScreens`.)
 - Duplicate node ids in a dialog file are a parse error instead of silently keeping the last node.
 - The NPC editor warns when a `config:` style is picked — those are client-side, so other players on a
   server would see the default style. The bundled `npcs_ld:tutorial_pickaxe` now uses the `conditions`
@@ -26,6 +30,12 @@
   is refused.
 - `economy_ld:balance`: `max` is unbounded when omitted (was: `0` = no limit), so "at most 0" is expressible.
 - `scoreboard` and `puffish_skills:points` default `min` to 0 like every other band condition (was 1).
+
+### Compat
+- **FTB Quests: complete / reset now take a whole chapter** alongside a quest or single task — the
+  editor's *what* dropdown grows a `chapter` entry with an `@ftb_chapters` picker, and in JSON
+  `"target": "chapter"` works on both actions. Complete fills every task of every quest in the
+  chapter; reset goes through FTB's own cascade, so it also clears claimed rewards quest by quest.
 
 ### Free-walk quests
 - **`pinned` presentation**: the dialog hovers at a fixed HUD spot (bundled `npcs_ld:pinned` style:

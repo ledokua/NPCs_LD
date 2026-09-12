@@ -112,8 +112,10 @@ public final class ClientDialogState {
             // A pinned overlay claims no keys and no clicks: the player is free, and only auto-continue
             // or the server's wait_for moves the conversation on. It also keeps drawing above any screen
             // the player (or an action) opens — quest book, crafting table — via the SCREEN render stage.
+            // The pause menu is the exception: Esc means "step away from the game", so there the overlay
+            // drops to the HUD layer and dims underneath like the hotbar.
             overlay = CanvasOverlay.show(presentation.canvas(), placement, pinned ? null : new InWorldInput());
-            if (pinned) overlay.overScreens(true);
+            if (pinned) overlay.overScreens(s -> !(s instanceof net.minecraft.client.gui.screens.PauseScreen));
         }
     }
 

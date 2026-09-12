@@ -30,6 +30,7 @@ public final class FtbQuestsClient implements NpcsLdClientAddon {
         SuggestionPicker.register("@ftb_quests", () -> objects(Quest.class));
         SuggestionPicker.register("@ftb_tasks", () -> objects(Task.class));
         SuggestionPicker.register("@ftb_rewards", () -> objects(Reward.class));
+        SuggestionPicker.register("@ftb_chapters", () -> objects(dev.ftb.mods.ftbquests.quest.Chapter.class));
 
         Forms.condition(QUEST, "quest state", () -> new QuestCondition("", QuestState.COMPLETED), Form.of(
                 new Field<>("quest", Field.Kind.RESOURCE, List.of("@ftb_quests"), QuestCondition::quest,
@@ -52,16 +53,18 @@ public final class FtbQuestsClient implements NpcsLdClientAddon {
                         List.of("@ftb_rewards", "@ftb_quests"), RewardClaimedCondition::code,
                         (c, v) -> new RewardClaimedCondition(c.scope(), code(v)))));
 
-        Forms.action(COMPLETE, "complete quest / task", () -> new CompleteAction(Target.QUEST, ""), Form.of(
-                new Field<>("what", Field.Kind.ENUM, List.of("quest", "task"), a -> Codecs.key(a.target()),
+        Forms.action(COMPLETE, "complete quest / task / chapter", () -> new CompleteAction(Target.QUEST, ""), Form.of(
+                new Field<>("what", Field.Kind.ENUM, List.of("quest", "task", "chapter"), a -> Codecs.key(a.target()),
                         (a, v) -> new CompleteAction(Target.valueOf(v.toUpperCase(Locale.ROOT)), a.code())),
-                new Field<>("quest (or task) code", Field.Kind.RESOURCE, List.of("@ftb_quests"), CompleteAction::code,
+                new Field<>("quest / task / chapter code", Field.Kind.RESOURCE,
+                        List.of("@ftb_quests", "@ftb_tasks", "@ftb_chapters"), CompleteAction::code,
                         (a, v) -> new CompleteAction(a.target(), code(v)))));
 
-        Forms.action(RESET, "reset quest / task", () -> new ResetAction(Target.QUEST, ""), Form.of(
-                new Field<>("what", Field.Kind.ENUM, List.of("quest", "task"), a -> Codecs.key(a.target()),
+        Forms.action(RESET, "reset quest / task / chapter", () -> new ResetAction(Target.QUEST, ""), Form.of(
+                new Field<>("what", Field.Kind.ENUM, List.of("quest", "task", "chapter"), a -> Codecs.key(a.target()),
                         (a, v) -> new ResetAction(Target.valueOf(v.toUpperCase(Locale.ROOT)), a.code())),
-                new Field<>("quest (or task) code", Field.Kind.RESOURCE, List.of("@ftb_quests", "@ftb_tasks"),
+                new Field<>("quest / task / chapter code", Field.Kind.RESOURCE,
+                        List.of("@ftb_quests", "@ftb_tasks", "@ftb_chapters"),
                         ResetAction::code, (a, v) -> new ResetAction(a.target(), code(v)))));
 
         Forms.action(CLAIM_REWARD, "claim reward", () -> new ClaimRewardAction(""), Form.of(
