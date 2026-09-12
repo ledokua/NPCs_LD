@@ -44,7 +44,10 @@ Condition/Gate nodes for conditional starts, and among the passing candidates th
   errors block saving, warnings do not.
 
 Dialogs are JSON (every key and default is listed in [`docs/FORMAT.md`](docs/FORMAT.md)). Bundled ones come from datapacks (`data/<ns>/npc_dialogs/`); yours are written to the
-world (`world:` ids) or the instance config (`config:` ids).
+world (`world:` ids) or the instance config (`config:` ids). When hand-writing, node/condition/action
+`type` ids must be namespaced — `npcs_ld:flag`, not `flag` (a bare name resolves to `minecraft:` and
+fails). Local files (world and config folders) are parsed leniently — comments and trailing commas are
+fine — while datapack files go through vanilla's strict JSON parser.
 
 ### Node types
 
@@ -78,7 +81,8 @@ the second case.
 
 **Merge** is the mirror: many wires arrive on `in1…inN` and leave through one `next`. It adds no capability
 — flow inputs already accept several wires — it is there so a graph where a dozen paths converge stays
-readable, each wire landing on its own dot instead of piling onto one.
+readable, each wire landing on its own dot instead of piling onto one. Hand-written edges into a Merge must
+target `in1`, `in2`, … — it is the one node with no plain `in` port.
 
 ### How a line is presented
 
@@ -119,9 +123,11 @@ counts; the next line replaces the half-typed one at once. Give a pinned line `a
 *line after line* (an intro in two parts), never before a wait — and only one line can show per walk, which
 the validator reminds you about.
 
-- **Wait For** holds any condition and polls it every few ticks, server-side. Passing leaves through
-  `success`, running out of `timeout_ticks` (0 = wait forever) through `timeout`. Only players actually
-  parked in one are ticked, so idle NPCs cost nothing.
+- **Wait For** holds a list of conditions and polls them every few ticks, server-side. Passing leaves
+  through `success`, running out of `timeout_ticks` (0 = wait forever) through `timeout`. Only players
+  actually parked in one are ticked, so idle NPCs cost nothing. In JSON its fields are `conditions` (a
+  list) with `mode` `all`/`any`, `timeout_ticks`, `abandon_radius`, `show_progress` and `progress_label`
+  (defaults in [`docs/FORMAT.md`](docs/FORMAT.md)); the old singular `condition` key still loads.
 - A condition that is **already true when the flow arrives** passes straight through (unless this walk just
   showed a line — then the parked wait's first poll, a few ticks later, catches it), so linear wirings
   don't miss early completions either.
@@ -191,8 +197,8 @@ Used by Condition nodes, by option gating, and by a Bubble's `visible` input.
 
 | Condition | Checks |
 |---|---|
-| flag | a per-player dialog flag: set, equals, or a numeric compare |
-| item in inventory | an item or `#tag`, with optional data-component matching |
+| flag | a per-player dialog flag: set, equals, or a numeric compare — values are always strings (`"5"`, never `5`), and `not_equals` is true for a flag that was never set |
+| item in inventory | an item or `#tag`, with optional data-component matching — `match_data` compares the whole component patch for equality, so a damaged or enchanted stack won't match a plain one |
 | equipment / held item | what the player is wearing or holding |
 | advancement | whether an advancement is granted |
 | player health % | health as a percentage |
@@ -221,7 +227,7 @@ into a **Gate** set to `or` and run its single output on.
 
 | Action | Does |
 |---|---|
-| give item / clear item | with full data components; clear can destroy the removed items (like `/clear`) or drop them at the player's feet — `take item` is the old name and still loads |
+| give item / clear item | with full data components; clear can destroy the removed items (like `/clear`) or drop them at the player's feet — `take item` is the old name and still loads. Give (and Trinkets' give) needs a concrete item — the two places an item field does **not** take a `#tag`, since "give one of `#logs`" has no defined answer |
 | message | chat, action bar or title, rich text |
 | flag | per-player flags: set, clear, add, subtract |
 | run command | as the NPC, as the player, or as the server |
@@ -476,6 +482,10 @@ Subfolders work in all three, so `presets/quests/mayor.json` is simply the prese
 its `comment`. Spawning rewrites `open dialog` targets inside the bundled graphs alongside the NPC's own
 dialog, so a chain spawned from a datapack keeps working after that datapack is removed.
 
+One thing a preset does **not** carry: the actual **equipment items**. It keeps the hidden-slot flags, but
+the stacks themselves live only on the entity — re-equip a freshly spawned preset NPC in the editor, or
+script it with `/item replace entity <npc> armor.head with …`.
+
 Ready-made: [`docs/example-presets/farmer_bram.json`](docs/example-presets/farmer_bram.json) — drop it into
 `config/npcs_ld/presets/` and spawn it.
 
@@ -512,18 +522,35 @@ inspector.
 
 ## Commands
 
+The **whole `/npcs_ld` tree requires operator level 2**, not just spawning.
+
 ```
-/npcs_ld npc spawn [name]                    spawn an NPC (op 2)
+/npcs_ld npc spawn [name]                    spawn an NPC — the name is greedy ("Old Man Bram" works), plain text only
 /npcs_ld npc spawn preset <preset>           spawn from a preset (appearance + dialogs)
-/npcs_ld npc set <npc> …                     dialog | skin | model | style | invulnerable | namevisible | scale
-/npcs_ld npc export <npc> <preset> [world]   write a one-file preset
+/npcs_ld npc set <npc> name <component>      display name as a text component
+/npcs_ld npc set <npc> skin default|player|url <value>
+/npcs_ld npc set <npc> model auto|classic|slim
+/npcs_ld npc set <npc> dialog <id>|none      point at a dialog, or detach it
+/npcs_ld npc set <npc> style <id>|none
+/npcs_ld npc set <npc> invulnerable|namevisible <bool>
+/npcs_ld npc set <npc> scale <0.1–10>
+/npcs_ld npc export <npc> <preset> [world]   write a one-file preset (config folder, or the world's)
 /npcs_ld npc presets                         list presets from every source
 /npcs_ld npc remove <npc>                    remove an NPC
-/npcs_ld dialogs list|validate|dump|reload
+/npcs_ld dialogs list                        every loaded dialog with its problem status
+/npcs_ld dialogs validate <id>               print a dialog's problems
+/npcs_ld dialogs dump <id>                   re-encode to the log and check the round trip is stable
+/npcs_ld dialogs reload                      re-read local dialogs and the server lang overrides (config/npcs_ld/lang)
 /npcs_ld editor <id>                         open the dialog editor on any dialog
-/npcs_ld talk <id> [player]                  start a dialog without an NPC
-/npcs_ld flags list|set|clear|reset          per-player dialog flags
+/npcs_ld talk <id> [player]                  start a dialog without an NPC (default: you)
+/npcs_ld flags list [player]                 per-player dialog flags
+/npcs_ld flags set <player> <key> <value…>
+/npcs_ld flags clear <player> <key>
+/npcs_ld flags reset <player>
 ```
+
+Poses and everything else on the NPC — no gravity, silent, equipment and hidden slots, mob model, per-part
+pose values — have no command form: use the NPC editor (or `/data modify entity <npc> NpcData…`).
 
 ## File locations
 
@@ -557,12 +584,13 @@ gain a **"from"** dropdown — *Vanilla*, then one group per mod — the moment 
 | [Waystones](https://modrinth.com/mod/waystones) | waystone activated — by name, or any at all · **waystones activated (count)** — a counting condition: in a Wait For, "activate N *more* waystones from now" | activate or forget a waystone for the player · teleport the player to a waystone, free or charging the usual warp costs — all by the waystone's given name, case-insensitive |
 | Economy_LD | balance within a band (at least / at most) · **bought from a shop** — Wait For only: the player buys N items (any, or one item/`#tag`) from any shop | give / take / set balance — a failed take does nothing, so gate paid branches behind a balance condition |
 | [Trinkets](https://modrinth.com/mod/trinkets) | trinket equipped — an item or `#tag` (with optional data-component matching) in a slot: `hand/ring`, a bare `ring` for every group, empty for any slot; polls live state, so behind a Wait For it reads "put it on" | give a trinket into the first free slot that accepts it (data components included; falls back to a vanilla give when none is free) · clear trinket slots — all, one slot, or one item/`#tag`; removed items are destroyed like `/clear`, unequipped into the inventory, or dropped · **extra trinket slots** — grant this player more (or fewer) copies of a slot, persistently; keyed, so re-running the dialog replaces the bonus instead of stacking it |
+| [Open Parties & Claims](https://modrinth.com/mod/open-parties-and-claims) | standing in a claim — who owns the chunk you are in: `any` claim, your `own`, a `party` member's, an `ally`'s, a `server` claim, or `wilderness` · **claimed chunks (count)** — a counting condition over the player's claimed (or, with `forceload`, forceloaded) chunks: in a Wait For, "claim N *more* chunks from now" · **chunks claimed** — Wait For only: counts successful claim *events* rather than the net total, so a player at their claim limit can unclaim and reclaim a chunk to pass the step | **grant bonus claims** — raises (or lowers — deltas stack) the player's bonus chunk-claim / forceload allowance · **unclaim ALL player chunks** — removes every claim the player owns, optionally only in one dimension; server claims and other players untouched |
 | [Dungeon Difficulty](https://modrinth.com/mod/dungeon-difficulty) | — | no types of its own: the vanilla **give item** action grows a *power level* field, scaling the given item exactly like the mod's own loot |
 | [EMI](https://modrinth.com/mod/emi) | — | item-picker side panels and drag & drop into any item field · EMI keeps its item pages out from under a pinned dialog (exclusion area) |
 | BusyLib | player busy / free — overall or for one reason (`duels_ld:duel`, `arenas_ld:dungeon`, …) | — |
 
 > NeoForge: the core mod and every MultiLoader integration above (Pufferfish's Skills, FTB Quests, Spell
-> Engine, Waystones, Dungeon Difficulty, BusyLib) work on both loaders — the compat is compiled once in the
+> Engine, Waystones, Open Parties & Claims, Dungeon Difficulty, BusyLib) work on both loaders — the compat is compiled once in the
 > shared common module, and the spell-book check knows both slot systems (Trinkets on Fabric, Curios on
 > NeoForge). Fabric-only remain: **Economy_LD** (the mod itself has no NeoForge build), **Trinkets**
 > (Fabric-only by nature — a Curios integration would be its NeoForge sibling) and the **EMI**

@@ -40,11 +40,11 @@
       "id": "wf_logs",
       "pos": { "x": 780, "y": -60 },
       "comment": "Counts breaks from when the wait starts, summed over the #logs tag.",
-      "condition": {
+      "conditions": [{
         "type": "npcs_ld:block_broken",
         "block": "#minecraft:logs",
         "amount": 1
-      },
+      }],
       "timeout_ticks": 6000,
       "abandon_radius": 96
     },
@@ -60,10 +60,10 @@
       "type": "npcs_ld:wait_for",
       "id": "wf_menu",
       "pos": { "x": 1300, "y": -60 },
-      "condition": {
+      "conditions": [{
         "type": "npcs_ld:menu_open",
         "menu": "minecraft:crafting"
-      },
+      }],
       "timeout_ticks": 6000,
       "abandon_radius": 96
     },
@@ -79,10 +79,10 @@
       "type": "npcs_ld:wait_for",
       "id": "wf_item",
       "pos": { "x": 1820, "y": -60 },
-      "condition": {
+      "conditions": [{
         "type": "npcs_ld:item",
         "item": "minecraft:wooden_pickaxe"
-      },
+      }],
       "timeout_ticks": 6000,
       "abandon_radius": 96
     },
@@ -99,9 +99,9 @@
       "id": "wf_back",
       "pos": { "x": 2340, "y": -60 },
       "comment": "Right-clicking the NPC again while this waits is the signal — it does not restart the dialog.",
-      "condition": {
+      "conditions": [{
         "type": "npcs_ld:talked_again"
-      },
+      }],
       "timeout_ticks": 12000,
       "abandon_radius": 96
     },

@@ -4,6 +4,12 @@
 
 ### Fixes
 - Duplicate node ids in a dialog file are a parse error instead of silently keeping the last node.
+- The NPC editor warns when a `config:` style is picked — those are client-side, so other players on a
+  server would see the default style. The bundled `npcs_ld:tutorial_pickaxe` now uses the `conditions`
+  list key (the legacy singular `condition` still loads). README: documented the full command tree (op
+  level 2 everywhere), the `wait_for` JSON fields, the Open Parties & Claims compat, that presets don't
+  carry equipment items, and a handful of smaller format facts (namespaced type ids, string flag values,
+  lenient local parsing, Merge's `in1…inN` ports, the two item fields that refuse `#tags`).
 - Validator errors now block saving from the editor (as the README always said); loading stays permissive so
   a broken file can still be opened and fixed. A second client-reported condition (key / screen) in one
   Wait For is an error, not a warning. `random` warns when an output is wired past its `weights`.

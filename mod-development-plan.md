@@ -77,7 +77,7 @@ Edges: `(fromNode, fromPort) → (toNode, toPort)`. Whole graph has a Codec.
 
 **Storage:**
 - Dialog graphs: JSON in datapack location (`data/<ns>/npc_dialogs/*.json`) — vanilla `/reload` compatible. NPCs reference a dialog ID.
-- In-game editor writes to the world's datapack folder (generated pack), so GUI-created and hand-written dialogs are the same files. Hybrid editing for free.
+- In-game editor writes to the world's `data/npcs_ld/dialogs/` folder (`world:` ids) or the instance config (`config:` ids), so GUI-created and hand-written dialogs are the same files. Hybrid editing for free. *(As built — an early draft said "generated datapack".)*
 - **Presets:** exported JSON bundles (appearance + dialog graph + style reference) in `config/<mod>/presets/`, importable in-game. Shareable as single files.
 
 **Done when:** a hand-written JSON graph loads, validates, and round-trips through the Codec.
@@ -87,7 +87,7 @@ Edges: `(fromNode, fromPort) → (toNode, toPort)`. Whole graph has a Codec.
 - **Skin system:** player-name skins, URL skins, bundled default skins. (Skin fetching/caching is fiddly — budget real time here.)
 - Model variants: start with humanoid classic + slim; add villager-style and others later.
 - Poses: standing, sitting, custom limb rotations (stored in NPC data).
-- Spawn egg + `/npc` commands; config wand or crouch-interact to open editor (Easy NPC's UX here is good — keep it).
+- Spawn egg + `/npcs_ld npc …` commands (the root became `/npcs_ld`, not `/npc`); config wand or crouch-interact to open editor (Easy NPC's UX here is good — keep it).
 - NPC data (appearance, pose, dialog reference, default style) in entity NBT; exportable as preset.
 - **Done when:** spawnable NPC with custom skin and pose that opens a placeholder dialog on interact.
 
@@ -111,7 +111,7 @@ The big build. All rendering through VectorLib.
 - Right-click context menu: Open / Title / Cut / Copy / Paste / Delete. Multi-select copy/paste.
 - GroupNode drill-down with breadcrumb/back navigation.
 - Validation badges (missing edges, permission warnings, unreachable nodes).
-- Save & hot-reload button → writes JSON to world datapack → live in game immediately.
+- Save & hot-reload button → writes JSON to the world's `data/npcs_ld/dialogs/` (or the config folder) → live in game immediately.
 - Preset export/import buttons.
 - **Done when:** a nontrivial quest dialog can be built start-to-finish without touching a text editor — and the JSON it writes is clean enough to hand-edit.
 

@@ -232,6 +232,10 @@ public final class NpcPanel extends Widget {
         dropdown("dialog style", styles, data.style().map(ResourceLocation::toString).orElse("(default)"), s -> s,
                 s -> apply(d -> d.withStyle(s.startsWith("(") ? Optional.empty() : Optional.ofNullable(ResourceLocation.tryParse(s)))))
                 .searchable(true);
+        if (data.style().map(s -> s.getNamespace().equals("config")).orElse(false)) {
+            stack.item(TextNode.of("⚠ config: styles are client-side — on a server, players without this file see the default. Ship it in a resource pack to share it.")
+                    .color(0xFFFFD166).scale(0.75f).maxWidth((int) inner()));
+        }
         stack.item(Button.of(inner(), "✎ Style editor… (place & size a copy of a style)",
                 () -> { if (onOpenStyles != null) onOpenStyles.run(); }).size(inner(), 16));
         note("dialog: " + data.dialog().map(Object::toString).orElse("(none — a placeholder is used)")
