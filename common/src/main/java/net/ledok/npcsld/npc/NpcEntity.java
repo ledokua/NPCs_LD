@@ -135,15 +135,18 @@ public class NpcEntity extends PathfinderMob {
             openEditor(sp); // the dialog editor is the main screen; the NPC editor is in its ≡ menu
             return InteractionResult.CONSUME;
         }
-        // Re-clicking this NPC while its conversation is parked in a wait is a signal (the talked_again
-        // condition), not a restart — the "go do X, then come back and talk to me" quest step. A session
-        // that is not waiting keeps the old behavior: the click replaces it from the start, which is also
-        // the escape hatch for a client that lost track of its dialog. Matched by UUID: the session holds
-        // the entity instance from when the conversation started, and walking off far enough to unload the
+        // Re-clicking this NPC mid-conversation is always a signal (the talked_again condition), never a
+        // restart — the "go do X, then come back and talk to me" quest step. Not gated on isWaiting():
+        // the wait a click is meant for often arms a moment AFTER the click, because the line telling the
+        // player to come back is still typing or pacing its auto_continue — that gate restarted quests
+        // from the top whenever the player clicked "too soon". The session remembers the click until a
+        // wait passes or the next line shows (see noteReinteract). A player who can click the NPC at all
+        // is in a non-blocking presentation (blocking ones hold a screen), so no restart path is lost;
+        // desynced blocking screens close themselves client-side. Matched by UUID: the session holds the
+        // entity instance from when the conversation started, and walking off far enough to unload the
         // chunk hands the returning player a freshly loaded instance of the same NPC.
         var existing = net.ledok.npcsld.dialog.runtime.DialogSessions.get(sp);
-        if (existing != null && existing.npc() != null && existing.npc().getUUID().equals(getUUID())
-                && existing.isWaiting()) {
+        if (existing != null && existing.npc() != null && existing.npc().getUUID().equals(getUUID())) {
             existing.noteReinteract();
             return InteractionResult.CONSUME;
         }

@@ -391,7 +391,7 @@ Every key string is quoted exactly as the codec declares it.
 - `attribute` — `{"attribute": "minecraft:generic.max_health", "min": 20.0, "max": 1.7976931348623157E308}`.
 - `menu_open` — `{"menu": "minecraft:crafting"}` (`MenuType` id; omit = any container menu). Server-side only.
 - `using_item` — `{"item": "minecraft:bow", "min_ticks": 20}`; `item` optional; `min_ticks` 1–72000 default 1.
-- `talked_again` — no fields; wait-for-only (`WaitOnlyCondition`): true once the player re-clicked the NPC while parked.
+- `talked_again` — no fields; wait-for-only (`WaitOnlyCondition`): true once the player re-clicked the conversation's NPC. A click just before the wait arms counts too; the pending click is spent when a wait passes or the next line shows.
 - `npc_distance` — `{"min": 0.0, "max": 8.0}` blocks to the NPC (or the conversation anchor).
 - `key` — **client-reported** `{"key": "key.inventory", "held_ticks": 1}`; a key-mapping name; `held_ticks` 1–72000 default 1.
 - `screen_open` — **client-reported** `{"screen": "inventory"}`; default `""` = any screen. Aliases: `inventory`, `ftbquests:book`, `puffish_skills:screen`; otherwise class full/simple name.

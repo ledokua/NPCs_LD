@@ -77,7 +77,7 @@ public final class DialogSession {
     private boolean closed;
     private boolean closeRequested;
     private @Nullable ResourceLocation openRequested;
-    /** The player right-clicked the NPC again while parked in a wait; read by the talked_again condition. */
+    /** The player right-clicked the NPC again mid-conversation; read by the talked_again condition. */
     private boolean interactPending;
     /** Where the conversation started (the NPC, or the player for command-opened dialogs). */
     private final net.minecraft.world.phys.Vec3 anchorPos;
@@ -108,8 +108,10 @@ public final class DialogSession {
     public boolean interactPending() { return interactPending; }
 
     /**
-     * The player right-clicked the session's NPC again mid-conversation. Only meaningful while parked in a
-     * wait (a wait_for on the talked_again condition consumes it); any walk clears it.
+     * The player right-clicked the session's NPC again mid-conversation. It stays pending until a wait_for
+     * passes (a talked_again in it is what it satisfied) or the next line is shown (a click aimed at an
+     * earlier step must not insta-pass a later wait) — so a click that lands just before its wait arms
+     * (auto_continue still pacing the line ahead of it) still counts, instead of racing the walk.
      */
     public void noteReinteract() { interactPending = true; }
 
@@ -259,8 +261,6 @@ public final class DialogSession {
         // branch other than the one that showed the line: this runtime has a single cursor, so answering
         // the line is the end of that fan-out rather than the start of a second thread.
         waiting = null;
-        // Any progression consumes a pending re-click; a wait_for on talked_again saw it if it mattered.
-        interactPending = false;
         stepsLeft = MAX_STEPS;
         walk(cur);
         if (!closed && current == null && waiting == null) close(); // ran off the end (or hit the step guard)
@@ -387,6 +387,7 @@ public final class DialogSession {
                         // and the parked wait's first poll passes within a few ticks anyway. Client
                         // conditions can't be pre-tested (their watch is not even armed yet); counting
                         // ones count from the wait's start, so their lifetime test would be wrong here.
+                        interactPending = false; // a passing wait spends the pending re-click
                         cur = advance(wf.id(), PortDef.SUCCESS);
                     } else {
                         waitClaimed = true;
@@ -534,7 +535,7 @@ public final class DialogSession {
                 close();
                 return;
             }
-            if (pass) { resume(w, w.success()); return; }
+            if (pass) { interactPending = false; resume(w, w.success()); return; } // pass spends the re-click
             sendProgress(w);
         }
         if (serverTick >= w.deadline()) resume(w, w.next());
@@ -653,6 +654,9 @@ public final class DialogSession {
     private void present(DialogNode dialog) {
         if (lineClaimed) return; // an earlier Split branch already owns what the player sees
         lineClaimed = true;
+        // A fresh line spends any pending re-click: it was aimed at the step before this line, and
+        // letting it live on would insta-pass whichever talked_again wait comes later.
+        interactPending = false;
         DialogGraph graph = frames.peek().graph();
         current = dialog;
 

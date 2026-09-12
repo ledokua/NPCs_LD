@@ -11,6 +11,14 @@
   only mean something inside a group, where a pasted pin becomes a new port.
 
 ### Fixes
+- **Re-clicking the conversation's NPC never restarts the dialog, and a click that lands "too soon"
+  still counts.** The re-click-is-a-signal rule was gated on the session being parked in a Wait For —
+  but the wait a click is meant for often arms a moment *after* the click, while the "come back and
+  talk to me" line is still typing or pacing its `auto_continue`. Clicking in that window restarted the
+  quest from the top. The gate is gone, and the click now stays pending until a wait passes (that's the
+  `talked_again` it satisfied) or the next line is shown (a stale click must not insta-pass a later
+  wait). No restart path is lost: a player who can click the NPC at all is in a non-blocking
+  presentation.
 - **`wait_for` no longer gives up on its own: `timeout_ticks` and `abandon_radius` both default to 0
   (off).** They used to default to 60 seconds and 64 blocks, so a "come back and talk to me"
   (`talked_again`) step silently closed its session the moment the player took longer than a minute or

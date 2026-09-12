@@ -217,7 +217,7 @@ Used by Condition nodes, by option gating, and by a Bubble's `visible` input.
 | is talking to NPC | whether the player has a conversation open — *this* NPC or *any* |
 | screen / menu open | a container screen is open — any, or one menu id (`minecraft:crafting`, …) |
 | using item | actively using an item (holding RMB) — any or one item/`#tag`, for at least N ticks |
-| talked to the NPC again | the player re-clicked the conversation's NPC while it was parked in a Wait For |
+| talked to the NPC again | the player re-clicked the conversation's NPC (a click just before the Wait For arms counts too) |
 | distance to the NPC | blocks to the NPC (or the conversation's start), as a `min`/`max` band |
 | broke blocks | N of a block or `#tag`, from vanilla stats — since the wait started, or lifetime elsewhere |
 | killed entities | N of an entity type or `#tag`, from vanilla stats — since the wait started, or lifetime elsewhere |
