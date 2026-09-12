@@ -1,0 +1,59 @@
+package net.ledok.npcsld.fabric.client;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
+import net.ledok.npcsld.NpcsLd;
+import net.ledok.npcsld.client.ClientDialogState;
+import net.ledok.npcsld.client.NpcsLdClient;
+import net.ledok.npcsld.client.dialog.DialogStyles;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.profiling.ProfilerFiller;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import net.ledok.npcsld.client.npc.NpcRenderer;
+import net.ledok.npcsld.npc.NpcsLdEntities;
+import net.ledok.npcsld.network.DialogPayloads;
+import net.ledok.npcsld.network.EditorPayloads;
+import net.ledok.npcsld.client.editor.GraphEditorScreen;
+
+public final class NpcsLdFabricClient implements ClientModInitializer {
+    @Override
+    public void onInitializeClient() {
+        NpcsLdClient.init();
+        // Addons register editor forms (and palette entries) via the "npcs_ld_client" entrypoint.
+        net.fabricmc.loader.api.FabricLoader.getInstance()
+                .getEntrypoints("npcs_ld_client", net.ledok.npcsld.api.NpcsLdClientAddon.class)
+                .forEach(net.ledok.npcsld.api.NpcsLdClientAddon::registerClient);
+        // MultiLoader mod compat forms are guarded inside NpcsLdClient.init(); Fabric-only mods go here.
+        var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
+        if (loader.isModLoaded("economy_ld")) new net.ledok.npcsld.fabric.compat.economy.EconomyLdClient().registerClient();
+        if (loader.isModLoaded("trinkets")) new net.ledok.npcsld.fabric.compat.trinkets.TrinketsClient().registerClient();
+        net.ledok.npcsld.fabric.FabricReload.register(PackType.CLIENT_RESOURCES, NpcsLd.id("dialog_styles"), DialogStyles.get());
+        EntityRendererRegistry.register(NpcsLdEntities.npc(), NpcRenderer::new);
+        ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.Update.TYPE,
+                (payload, context) -> ClientDialogState.handleUpdate(payload));
+        ClientPlayNetworking.registerGlobalReceiver(EditorPayloads.Open.TYPE,
+                (payload, context) -> GraphEditorScreen.open(payload));
+        ClientPlayNetworking.registerGlobalReceiver(EditorPayloads.SaveResult.TYPE,
+                (payload, context) -> GraphEditorScreen.onSaveResult(payload));
+        ClientPlayNetworking.registerGlobalReceiver(EditorPayloads.DialogList.TYPE,
+                (payload, context) -> GraphEditorScreen.onDialogList(payload));
+        ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.Close.TYPE,
+                (payload, context) -> ClientDialogState.handleClose(payload));
+        ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.NpcBubble.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.npc.NpcBubbles.show(payload));
+        ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.CloseScreen.TYPE,
+                (payload, context) -> ClientDialogState.handleCloseScreen());
+        ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.WatchCondition.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.watch.ClientWatches.handle(payload));
+        ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.WaitProgress.TYPE,
+                (payload, context) -> ClientDialogState.handleWaitProgress(payload));
+    }
+}

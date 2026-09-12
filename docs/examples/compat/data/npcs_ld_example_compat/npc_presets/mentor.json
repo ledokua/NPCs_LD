@@ -1,0 +1,16 @@
+{
+  "comment": "Spawn with: /npcs_ld npc spawn preset npcs_ld_example_compat:mentor (needs the three mods)",
+  "npc": {
+    "name": {
+      "text": "Mentor",
+      "color": "light_purple"
+    },
+    "skin": {
+      "type": "default",
+      "name": "noor"
+    },
+    "dialog": "npcs_ld_example_compat:mentor",
+    "style": "npcs_ld:parchment",
+    "invulnerable": true
+  }
+}

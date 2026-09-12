@@ -1,0 +1,47 @@
+{
+  "panel": {
+    "texture": "minecraft:textures/gui/sprites/widget/button.png",
+    "texture_width": 200,
+    "texture_height": 20,
+    "insets": 3
+  },
+  "width": 260,
+  "padding": 8,
+  "name": {
+    "color": "#FFD166",
+    "shadow": true
+  },
+  "text": {
+    "color": "#F0F0F0",
+    "chars_per_tick": 3
+  },
+  "options": {
+    "layout": "attached",
+    "height": 12,
+    "spacing": 1,
+    "text_indent": 4
+  },
+  "animation": {
+    "open": "grow",
+    "duration_ticks": 4
+  },
+  "placement": {
+    "mode": "screen",
+    "screen_anchor": "bottom_center",
+    "offset_y": -40
+  },
+  "bubble": {
+    "fill": "#F2F4F1E8",
+    "stroke": "#FF202328",
+    "stroke_width": 1,
+    "corner_radius": 3,
+    "max_width": 130,
+    "padding_x": 6,
+    "padding_y": 5,
+    "text_color": "#FF202328",
+    "tail_width": 6,
+    "tail_height": 4,
+    "world_scale": 0.02,
+    "y_offset": 0.95
+  }
+}

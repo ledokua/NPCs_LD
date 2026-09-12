@@ -1,0 +1,111 @@
+plugins {
+    id 'fabric-loom'
+    id 'com.modrinth.minotaur'
+}
+
+repositories {
+    // Gives libs/*.jar module coordinates (":VectorLib-fabric") so Loom's `include` (jar-in-jar) accepts them.
+    flatDir { dirs rootProject.file('libs') }
+    maven {
+        name = "TerraformersMC"
+        url = "https://maven.terraformersmc.com/releases/"
+    }
+    maven {
+        name = "Modrinth"
+        url = "https://api.modrinth.com/maven"
+        content { includeGroup "maven.modrinth" }
+    }
+    maven {
+        name = "Ladysnake"
+        url = "https://maven.ladysnake.org/releases"
+        content { includeGroup "org.ladysnake.cardinal-components-api" }
+    }
+    // MultiLoader compat deps (FTB, Waystones, ...) live in common/build.gradle now.
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-fabric"
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${rootProject.fabric_version}"
+    // Dev runtime classpath + jar-in-jar for the release jar (users need a single download; Fabric Loader
+    // dedupes by version if VectorLib is also installed standalone).
+    modImplementation files(rootProject.file("libs/VectorLib-fabric.jar"))
+    include ":VectorLib-fabric"
+
+    // Optional EMI integration (item picker side panel + drag & drop). Compile-only: the plugin class is
+    // loaded solely via the "emi" entrypoint, so nothing breaks when EMI is not installed.
+    modCompileOnly "dev.emi:emi-fabric:1.1.24+1.21.1:api"
+
+    // Fabric-ONLY mod compat; MultiLoader compat (FTB, Waystones, Spell Engine, Puffish, Dungeon
+    // Difficulty) compiles in common/ instead. Activates only when the mod is present.
+    // Sister mod, built locally: rebuild Economy_LD and re-copy its jar here when its API changes.
+    modCompileOnly files(rootProject.file("libs/Economy_LD.jar"))
+    // Trinkets (Curios would be the NeoForge sibling). Cardinal Components is compile-time only because
+    // Trinkets' API types extend its interfaces; at runtime Trinkets bundles CCA itself (jar-in-jar).
+    modCompileOnly("maven.modrinth:trinkets:3.10.0") { transitive = false }
+    modCompileOnly("org.ladysnake.cardinal-components-api:cardinal-components-base:6.1.0") { transitive = false }
+    modCompileOnly("org.ladysnake.cardinal-components-api:cardinal-components-entity:6.1.0") { transitive = false }
+
+    implementation project(path: ':common', configuration: 'namedElements')
+}
+
+loom {
+    runs {
+        client { ideConfigGenerated = true; runDir = "run" }
+        server { ideConfigGenerated = true; runDir = "run-server" }
+    }
+}
+
+def commonSourceSet = project(':common').sourceSets.main
+
+processResources {
+    from commonSourceSet.resources
+    inputs.property "version", project.version
+    inputs.property "vectorlib_min_version", rootProject.vectorlib_min_version
+    filteringCharset "UTF-8"
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "minecraft_version": rootProject.minecraft_version,
+                "loader_version": rootProject.loader_version,
+                "vectorlib_version": rootProject.vectorlib_min_version
+    }
+}
+
+jar {
+    from commonSourceSet.output.classesDirs
+    from(rootProject.file("LICENSE.txt")) { rename { "${it}_${rootProject.archives_base_name}" } }
+}
+
+sourcesJar {
+    from commonSourceSet.allSource
+}
+
+// `MODRINTH_TOKEN=... ./gradlew :fabric:modrinth` uploads the remapped jar. Never run by `build`.
+modrinth {
+    token = System.getenv("MODRINTH_TOKEN") ?: ""
+    projectId = rootProject.modrinth_id
+    versionNumber = project.version
+    versionName = "NPCs_LD ${project.version} for Fabric ${rootProject.minecraft_version}"
+    versionType = project.version.toString().contains("-") ? "beta" : "release"
+    uploadFile = remapJar
+    gameVersions = [rootProject.minecraft_version]
+    loaders = ["fabric"]
+    dependencies {
+        required.project "fabric-api"
+        optional.project "emi"
+        optional.project "ftb-quests"
+        optional.project "pufferfishs-skills"
+        optional.project "spell-engine"
+        optional.project "waystones"
+        optional.project "dungeon-difficulty"
+        optional.project "open-parties-and-claims"
+        optional.project "trinkets"
+        // VectorLib is bundled (jar-in-jar); list it as embedded once it has a Modrinth page.
+    }
+    changelog = rootProject.file("CHANGELOG.md").exists() ? rootProject.file("CHANGELOG.md").text : ""
+}

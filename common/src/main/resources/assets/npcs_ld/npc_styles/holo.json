@@ -1,0 +1,102 @@
+{
+  "panel": {
+    "texture": "npcs_ld:textures/gui/themes/holo/panel.png",
+    "texture_width": 48,
+    "texture_height": 48,
+    "insets": 8,
+    "tint": "#E6FFFFFF"
+  },
+  "width": 240,
+  "padding": 10,
+  "name": {
+    "color": "#7DF9FF",
+    "shadow": true,
+    "position": "above",
+    "background": {
+      "texture": "npcs_ld:textures/gui/themes/holo/button_hover.png",
+      "texture_width": 32,
+      "texture_height": 16,
+      "insets": 4
+    },
+    "padding_x": 8,
+    "padding_y": 3
+  },
+  "text": {
+    "color": "#D8F8FF",
+    "shadow": false,
+    "chars_per_tick": 4,
+    "char_sound": "minecraft:block.note_block.hat",
+    "pitch_min": 1.8,
+    "pitch_max": 2.0,
+    "volume": 0.15
+  },
+  "options": {
+    "layout": "floating",
+    "height": 14,
+    "spacing": 2,
+    "gap": 4,
+    "texture": {
+      "texture": "npcs_ld:textures/gui/themes/holo/button_normal.png",
+      "texture_width": 32,
+      "texture_height": 16,
+      "insets": 4
+    },
+    "hover_texture": {
+      "texture": "npcs_ld:textures/gui/themes/holo/button_hover.png",
+      "texture_width": 32,
+      "texture_height": 16,
+      "insets": 4
+    },
+    "disabled_texture": {
+      "texture": "npcs_ld:textures/gui/themes/holo/button_disabled.png",
+      "texture_width": 32,
+      "texture_height": 16,
+      "insets": 4
+    },
+    "text_color": "#BFF4FF",
+    "hover_color": "#FFFFFF",
+    "disabled_color": "#607078",
+    "number_prefix": false,
+    "text_indent": 8
+  },
+  "animation": {
+    "open": "grow",
+    "duration_ticks": 4
+  },
+  "decorations": [
+    {
+      "slot": "scanline",
+      "anchor": "bottom_center",
+      "texture": "npcs_ld:textures/gui/themes/holo/ornament.png",
+      "texture_width": 48,
+      "texture_height": 12,
+      "width": 96,
+      "height": 12,
+      "offset_y": -2
+    }
+  ],
+  "placement": {
+    "mode": "world_anchored",
+    "scale": 0.85,
+    "npc_offset": [
+      0,
+      2.4,
+      0
+    ],
+    "clamp_margin": 8
+  },
+  "bubble": {
+    "fill": "#CC0B2A38",
+    "stroke": "#FF48CAE4",
+    "stroke_width": 1,
+    "corner_radius": 1,
+    "max_width": 150,
+    "padding_x": 7,
+    "padding_y": 5,
+    "text_color": "#FFCAF0F8",
+    "tail_width": 8,
+    "tail_height": 5,
+    "world_scale": 0.02,
+    "y_offset": 1.05
+  }
+}

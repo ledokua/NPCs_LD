@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "npcs_ld",
+  "version": "${version}",
+  "name": "NPCs_LD",
+  "description": "NPCs with node-graph dialogs, themes and an in-game editor.",
+  "authors": [
+    "LeDok"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "net.ledok.npcsld.fabric.NpcsLdFabric"
+    ],
+    "client": [
+      "net.ledok.npcsld.fabric.client.NpcsLdFabricClient"
+    ],
+    "emi": [
+      "net.ledok.npcsld.fabric.client.emi.NpcsLdEmiPlugin"
+    ]
+  },
+  "mixins": [
+    "npcs_ld.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "vectorlib": ">=${vectorlib_version}",
+    "minecraft": "${minecraft_version}",
+    "java": ">=21"
+  },
+  "suggests": {
+    "busylib": "*",
+    "ftbquests": "*",
+    "openpartiesandclaims": "*",
+    "puffish_skills": "*",
+    "spell_engine": "*",
+    "trinkets": "*"
+  }
+}

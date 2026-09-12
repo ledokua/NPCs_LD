@@ -1,0 +1,155 @@
+package net.ledok.npcsld.client.editor;
+
+import net.ledok.vectorlib.client.canvas.TextNode;
+import net.ledok.vectorlib.client.canvas.VectorCanvas;
+import net.ledok.vectorlib.client.canvas.widget.Button;
+import net.ledok.vectorlib.client.canvas.widget.Dropdown;
+import net.ledok.vectorlib.client.canvas.widget.Stack;
+import net.ledok.vectorlib.client.canvas.widget.TextField;
+import net.ledok.vectorlib.client.canvas.widget.Toggle;
+import net.minecraft.network.chat.Component;
+
+import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+/** Renders a {@link Forms.Form}'s fields into a popup's stack; shared by the action and condition editors. */
+final class FormFields {
+    private FormFields() {}
+
+    /**
+     * @param get       reads the value being edited, fresh from the model, so successive edits compose.
+     * @param update    applies a new value; the second argument is an undo-coalescing key (null = own step).
+     * @param keyPrefix prepended to the field label to form each field's coalescing key.
+     * @param typeKey   the value's type, for the item picker's stack-apply and tag support.
+     * @param rebuild   reruns the popup body after an edit that changes other fields too (item picker data).
+     */
+    static <T> void build(VectorCanvas canvas, Stack stack, float inner, Forms.Form<T> form,
+                          Supplier<T> get, BiConsumer<T, Object> update, String keyPrefix,
+                          Object typeKey, Runnable rebuild) {
+        T value = get.get();
+        for (Forms.Field<T> f : form.fields()) {
+            String key = keyPrefix + f.label();
+            Consumer<String> apply = s -> update.accept(f.set().apply(get.get(), s), key);
+            switch (f.kind()) {
+                case ENUM -> {
+                    label(stack, f.label());
+                    List<String> opts = SuggestionPicker.resolve(f.options());
+                    Dropdown<String> d = new Dropdown<>(inner, opts, f.get().apply(value), Component::literal, apply);
+                    if (opts.size() > 8) d.searchable(true);
+                    d.size(inner, 16);
+                    stack.item(d);
+                }
+                case RESOURCE -> {
+                    label(stack, f.label());
+                    if (f.options().isEmpty()) {
+                        TextField t = new TextField(inner, f.get().apply(value), apply);
+                        t.size(inner, 16);
+                        stack.item(t);
+                    } else {
+                        Stack row = Stack.horizontal().spacing(2);
+                        TextField t = new TextField(inner - 18, f.get().apply(value), apply);
+                        t.size(inner - 18, 16);
+                        row.item(t);
+                        Button pick = Button.of(16, "…", null);
+                        pick.onClick(() -> SuggestionPicker.open(canvas, f.label(), f.options(),
+                                s -> { t.text(s); apply.accept(s); }));
+                        pick.size(16, 16);
+                        row.item(pick);
+                        stack.item(row);
+                    }
+                }
+                case LIST -> {
+                    label(stack, f.label());
+                    List<String> items = SuggestionPicker.splitList(f.get().apply(value));
+                    StringBuilder summary = new StringBuilder();
+                    for (int i = 0; i < Math.min(3, items.size()); i++) {
+                        String name = SuggestionPicker.label(f.options(), items.get(i));
+                        summary.append(i > 0 ? ", " : "").append(name != null ? name : items.get(i));
+                    }
+                    if (items.size() > 3) summary.append(" +").append(items.size() - 3);
+                    Button pick = Button.of(inner,
+                            items.isEmpty() ? "(none) — pick…" : items.size() + " selected: " + summary + " …", null);
+                    pick.align(TextNode.Align.LEFT);
+                    pick.onClick(() -> SuggestionPicker.openMulti(canvas, f.label(), f.options(),
+                            SuggestionPicker.splitList(f.get().apply(get.get())),
+                            chosen -> { apply.accept(SuggestionPicker.joinList(chosen)); rebuild.run(); }));
+                    pick.size(inner, 16);
+                    stack.item(pick);
+                }
+                case COMPONENT -> {
+                    label(stack, f.label());
+                    Stack row = Stack.horizontal().spacing(2);
+                    TextField t = new TextField(inner - 18, f.get().apply(value), apply);
+                    t.size(inner - 18, 16);
+                    row.item(t);
+                    Button edit = Button.of(16, "✎", null);
+                    edit.onClick(() -> TextEditor.open(canvas, "Edit " + f.label(),
+                            net.ledok.npcsld.util.LegacyText.toComponent(t.text()), comp -> {
+                                String s = net.ledok.npcsld.util.LegacyText.toLegacy(comp).orElseGet(comp::getString);
+                                t.text(s);
+                                apply.accept(s);
+                            }));
+                    edit.size(16, 16);
+                    row.item(edit);
+                    stack.item(row);
+                }
+                case BOOL -> stack.item(Toggle.of(inner, f.label(),
+                        Boolean.parseBoolean(f.get().apply(value)), b -> apply.accept(String.valueOf(b))));
+                case ITEM -> {
+                    label(stack, f.label());
+                    Stack row = Stack.horizontal().spacing(2);
+                    TextField t = new TextField(inner - 38, f.get().apply(value), apply);
+                    t.size(inner - 38, 16);
+                    row.item(t);
+                    Button pick = Button.of(36, "pick", null);
+                    pick.onClick(() -> {
+                        Forms.StackApply fn = Forms.stackApply(typeKey);
+                        java.util.function.Consumer<net.minecraft.world.item.ItemStack> onStack = fn == null ? null
+                                : s -> {
+                                    @SuppressWarnings("unchecked") T nv = (T) fn.apply(get.get(), s);
+                                    update.accept(nv, null);
+                                    rebuild.run();
+                                };
+                        java.util.function.Consumer<net.minecraft.tags.TagKey<net.minecraft.world.item.Item>> onTag =
+                                Forms.supportsTags(typeKey)
+                                        ? tag -> { String v = "#" + tag.location(); t.text(v); apply.accept(v); } : null;
+                        var mc = net.minecraft.client.Minecraft.getInstance();
+                        mc.setScreen(new ItemPickScreen(mc.screen,
+                                id -> { t.text(id.toString()); apply.accept(id.toString()); }, onStack, onTag));
+                    });
+                    pick.size(36, 16);
+                    row.item(pick);
+                    stack.item(row);
+                }
+                case JSON -> {
+                    label(stack, f.label());
+                    Stack row = Stack.horizontal().spacing(2);
+                    TextField t = new TextField(inner - 18, f.get().apply(value), apply);
+                    t.size(inner - 18, 16);
+                    row.item(t);
+                    Button edit = Button.of(16, "✎", null);
+                    edit.onClick(() -> JsonTextEditor.open(canvas, f.label(), t.text(),
+                            s -> { t.text(s); apply.accept(s); }));
+                    edit.size(16, 16);
+                    row.item(edit);
+                    stack.item(row);
+                }
+                default -> {
+                    label(stack, f.label());
+                    TextField t = new TextField(inner, f.get().apply(value), apply);
+                    if (f.kind() == Forms.Field.Kind.INT || f.kind() == Forms.Field.Kind.FLOAT) {
+                        t.filter(s -> s.isEmpty() || s.matches("-?\\d*\\.?\\d*"));
+                    }
+                    t.size(inner, 16);
+                    stack.item(t);
+                }
+            }
+        }
+    }
+
+    static void label(Stack stack, String text) {
+        stack.item(TextNode.of(text).color(0xFFB0B0B0).scale(0.8f));
+    }
+}

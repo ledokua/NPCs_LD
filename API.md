@@ -1,0 +1,122 @@
+# NPCs_LD addon API
+
+Other mods can add **conditions**, **actions** and **node types** to the dialog system. The registries are
+the API surface; the editor shows a raw-JSON editor for any type it doesn't know, so even a bare
+registration is fully usable — a `Forms` entry upgrades it to proper fields.
+
+## Setup
+
+Depend on `npcs_ld` (and compile against its jar), then tell NPCs_LD about your two classes:
+
+**Fabric** — `fabric.mod.json` entrypoints:
+
+```json
+"entrypoints": {
+  "npcs_ld": ["com.example.myaddon.MyAddon"],
+  "npcs_ld_client": ["com.example.myaddon.MyAddonClient"]
+}
+```
+
+**NeoForge** — `ServiceLoader` provider files in your jar:
+
+```
+META-INF/services/net.ledok.npcsld.api.NpcsLdAddon         → com.example.myaddon.MyAddon
+META-INF/services/net.ledok.npcsld.api.NpcsLdClientAddon   → com.example.myaddon.MyAddonClient
+```
+
+The `npcs_ld` entrypoint / `NpcsLdAddon` runs on both sides after NPCs_LD's registries exist;
+`npcs_ld_client` / `NpcsLdClientAddon` runs on the client after the editor's form registry exists. A
+multi-loader addon can ship both declarations in one class pair.
+
+## A complete condition: "time of day"
+
+**1. The condition** — a record with a `MapCodec` and a `test`:
+
+```java
+public record TimeCondition(int minTime, int maxTime) implements Condition {
+    public static final MapCodec<TimeCondition> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+            Codec.intRange(0, 23999).optionalFieldOf("min", 0).forGetter(TimeCondition::minTime),
+            Codec.intRange(0, 23999).optionalFieldOf("max", 12000).forGetter(TimeCondition::maxTime)
+    ).apply(i, TimeCondition::new));
+
+    public static ConditionType<TimeCondition> TYPE;
+
+    @Override public ConditionType<?> type() { return TYPE; }
+
+    @Override
+    public boolean test(DialogContext ctx) {
+        long t = ctx.player().level().getDayTime() % 24000;
+        return t >= minTime && t <= maxTime;
+    }
+}
+```
+
+**2. Register it** (`npcs_ld` entrypoint):
+
+```java
+public class MyAddon implements NpcsLdAddon {
+    @Override
+    public void register() {
+        TimeCondition.TYPE = ConditionTypes.register(
+                ResourceLocation.fromNamespaceAndPath("myaddon", "time"),
+                new ConditionType<>(TimeCondition.CODEC));
+    }
+}
+```
+
+Done — the condition now loads/saves in dialog JSON, evaluates in conversations, and appears in the
+editor's condition dropdown (with a raw-JSON field editor).
+
+**3. Optional editor form** (`npcs_ld_client` entrypoint) — friendly fields instead of raw JSON:
+
+```java
+public class MyAddonClient implements NpcsLdClientAddon {
+    @Override
+    public void registerClient() {
+        Forms.condition(TimeCondition.TYPE, "time of day", () -> new TimeCondition(0, 12000), Forms.Form.of(
+                new Forms.Field<>("from (0-23999)", Forms.Field.Kind.INT, List.of(),
+                        c -> String.valueOf(c.minTime()), (c, v) -> new TimeCondition(parse(v, c.minTime()), c.maxTime())),
+                new Forms.Field<>("to (0-23999)", Forms.Field.Kind.INT, List.of(),
+                        c -> String.valueOf(c.maxTime()), (c, v) -> new TimeCondition(c.minTime(), parse(v, c.maxTime())))));
+    }
+}
+```
+
+Field kinds: `TEXT`, `INT`, `FLOAT`, `BOOL`, `ENUM` (pass options), `ITEM` (gets the item picker),
+`RESOURCE`, `JSON` (gets the ✎ big editor), `COMPONENT` (&-code text + the rich text editor).
+
+`RESOURCE` and `ENUM` option lists may hold a single marker instead of literal options — the editor then
+resolves it against live game data and offers a searchable picker: `@sounds`, `@advancements`, `@biomes`,
+`@dimensions`, `@dialogs`, `@poses`.
+
+## Actions
+
+Identical shape: implement `Action` (a `MapCodec`, `type()`, `execute(DialogContext)`), register through
+`ActionTypes.register`, optionally add a `Forms.action` entry. `DialogContext` gives you the player, the
+NPC, per-player flags, and command execution with permission enforcement. `requiredPermissionLevel()`
+(default 0) feeds the editor's permission warnings.
+
+## Node types
+
+`NodeTypes.register(id, new NodeType<>(codec, ports))` makes a node type load, save, validate and wire in
+the editor. On the client, `NodeFactory.registerNode(entry, factory)` adds it to the add-node menus.
+Runtime behavior is currently limited for third-party nodes: unknown types pass flow straight through
+their `next` port — most custom logic fits better as a condition or action. If you need real node
+semantics (multiple outputs, timing), open an issue; a runtime hook is planned.
+
+## Stability
+
+Pre-1.0: signatures may still shift between minor versions; the shapes above (codec + registry + form) are
+the intended long-term surface.
+
+## Hooks beyond types
+
+- **`DialogEvents.STARTED` / `DialogEvents.ENDED`** — server-side listeners `(player, npc, dialogId)`; fired when a
+  conversation begins and when it ends (however it ends). Add from your `npcs_ld` entrypoint.
+- **`Forms.group(namespace, label)`** — name the picker group for every type registered under your namespace.
+  Without it your types still appear, grouped under the raw namespace.
+- **`SuggestionPicker.register("@marker", supplier[, labeler])`** — a live option list a `RESOURCE`, `ENUM` or
+  `LIST` field can name in its options; resolved when the picker opens, on the client. The optional labeler
+  turns an id into the display name pickers show beside it.
+- **`Field.Kind.LIST`** — several ids from one `@marker`, held as a comma-separated string; the inspector shows a
+  summary button that opens the multi-select picker.

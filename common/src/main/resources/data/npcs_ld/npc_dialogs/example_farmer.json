@@ -1,0 +1,540 @@
+{
+  "title": "Farmer Bram",
+  "comment": "Showcase dialog: entry wires through flag conditions, options gated by a condition branch, titled actions, placeholders, an idle loop (passive entry -> bubbles), and the free-walk carrot-picking step: {t:...} lang keys served from data/npcs_ld/npc_lang/ (each player's own language, no resource pack needed), a pinned line flowing into a wait_for with show_progress, and per-node text colors.",
+  "nodes": [
+    {
+      "type": "npcs_ld:condition",
+      "id": "cond_done",
+      "pos": {
+        "x": -300,
+        "y": 60
+      },
+      "comment": "Entry wires route through conditions: quest finished?",
+      "condition": {
+        "type": "npcs_ld:flag",
+        "key": "bram_quest",
+        "value": "done"
+      }
+    },
+    {
+      "type": "npcs_ld:condition",
+      "id": "cond_started",
+      "pos": {
+        "x": -300,
+        "y": 200
+      },
+      "condition": {
+        "type": "npcs_ld:flag",
+        "key": "bram_quest"
+      }
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "done_greeting",
+      "pos": {
+        "x": 0,
+        "y": -160
+      },
+      "text": "Good to see you, {player}! Those golden carrots treating you well?",
+      "speaker": "Bram"
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "greet_first",
+      "pos": {
+        "x": 0,
+        "y": 0
+      },
+      "text": "Oh! A new face. You're {player}, right? I'm Bram. My carrots keep vanishing at night...",
+      "speaker": "Bram"
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "greet_again",
+      "pos": {
+        "x": 0,
+        "y": 160
+      },
+      "text": "Back again? Any luck with those carrots?"
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "thanks",
+      "pos": {
+        "x": 0,
+        "y": 320
+      },
+      "text": {
+        "text": "You found them! Take this, it's the least I can do.",
+        "color": "gold"
+      },
+      "style": "npcs_ld:holo",
+      "comment": "Per-node style override: holo theme, world-anchored"
+    },
+    {
+      "type": "npcs_ld:option",
+      "id": "opt_help",
+      "pos": {
+        "x": 260,
+        "y": -40
+      },
+      "text": "I'll take a look."
+    },
+    {
+      "type": "npcs_ld:option",
+      "id": "opt_bye",
+      "pos": {
+        "x": 260,
+        "y": 40
+      },
+      "comment": "Options are offered top to bottom by canvas position.",
+      "text": "Not my problem."
+    },
+    {
+      "type": "npcs_ld:condition",
+      "id": "cond_carrots",
+      "pos": {
+        "x": 260,
+        "y": 100
+      },
+      "comment": "Gate an option by wiring the dialog's 'options' port through a condition.",
+      "condition": {
+        "type": "npcs_ld:item",
+        "item": "minecraft:carrot",
+        "count": 8
+      }
+    },
+    {
+      "type": "npcs_ld:option",
+      "id": "opt_found",
+      "pos": {
+        "x": 470,
+        "y": 100
+      },
+      "text": "I have your carrots right here.",
+      "lock_mode": "disable"
+    },
+    {
+      "type": "npcs_ld:option",
+      "id": "opt_still_looking",
+      "pos": {
+        "x": 260,
+        "y": 200
+      },
+      "text": "Still looking."
+    },
+    {
+      "type": "npcs_ld:action",
+      "id": "start_quest",
+      "pos": {
+        "x": 520,
+        "y": -40
+      },
+      "actions": [
+        {
+          "title": "start the quest",
+          "action": {
+            "type": "npcs_ld:flag",
+            "key": "bram_quest",
+            "value": "started"
+          }
+        }
+      ]
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "quest_intro",
+      "pos": {
+        "x": 780,
+        "y": -40
+      },
+      "text": "{t:npcs_ld.example_farmer.quest_intro}",
+      "comment": "The whole line is a lang key: npc_lang tables resolve it in each player's own language."
+    },
+    {
+      "type": "npcs_ld:action",
+      "id": "reward",
+      "pos": {
+        "x": 700,
+        "y": 100
+      },
+      "comment": "Action list entries can carry titles for the editor.",
+      "actions": [
+        {
+          "title": "pay up",
+          "action": {
+            "type": "npcs_ld:give_item",
+            "item": "minecraft:golden_carrot",
+            "count": 3
+          }
+        },
+        {
+          "title": "celebrate",
+          "action": {
+            "type": "npcs_ld:run_command",
+            "command": "playsound minecraft:entity.villager.celebrate player {player}",
+            "run_as": "npc",
+            "permission_level": 2
+          }
+        },
+        {
+          "title": "remember it",
+          "action": {
+            "type": "npcs_ld:flag",
+            "key": "bram_quest",
+            "value": "done"
+          }
+        }
+      ]
+    },
+    {
+      "type": "npcs_ld:condition",
+      "id": "is_hurt",
+      "pos": {
+        "x": 520,
+        "y": 320
+      },
+      "condition": {
+        "type": "npcs_ld:player_health",
+        "max": 50
+      }
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "heal_tip",
+      "pos": {
+        "x": 780,
+        "y": 300
+      },
+      "text": "You look rough. Golden carrots are good eating, you know.",
+      "presentation": "in_world",
+      "comment": "Per-node presentation override on top of whatever style is active"
+    },
+    {
+      "type": "npcs_ld:action",
+      "id": "end",
+      "pos": {
+        "x": 780,
+        "y": 380
+      },
+      "actions": [
+        {
+          "type": "npcs_ld:close_dialog"
+        }
+      ]
+    },
+    {
+      "id": "passive",
+      "type": "npcs_ld:passive_entry",
+      "pos": {
+        "x": -300,
+        "y": 560
+      },
+      "comment": "The idle loop starts here: no player, no conversation. Leave the NPC's ambient dialog id empty.",
+      "restart_delay": 200
+    },
+    {
+      "id": "idle_wait",
+      "type": "npcs_ld:wait",
+      "pos": {
+        "x": -60,
+        "y": 560
+      },
+      "ticks": 600
+    },
+    {
+      "id": "idle_pick",
+      "type": "npcs_ld:random",
+      "pos": {
+        "x": 180,
+        "y": 560
+      },
+      "weights": [
+        1.0,
+        1.0,
+        2.0
+      ]
+    },
+    {
+      "id": "idle_mutter",
+      "type": "npcs_ld:bubble",
+      "pos": {
+        "x": 470,
+        "y": 470
+      },
+      "text": {
+        "text": "Curse those carrot thieves...",
+        "italic": true
+      }
+    },
+    {
+      "id": "idle_call",
+      "type": "npcs_ld:bubble",
+      "pos": {
+        "x": 470,
+        "y": 590
+      },
+      "text": "Psst! Over here, friend."
+    },
+    {
+      "id": "idle_nudge",
+      "type": "npcs_ld:bubble",
+      "pos": {
+        "x": 470,
+        "y": 710
+      },
+      "comment": "Only players who took the quest see this one: the 'visible' input is tested per player.",
+      "text": {
+        "text": "{player}! Found my carrots yet?",
+        "color": "gold"
+      },
+      "duration": 120,
+      "range": 24.0
+    },
+    {
+      "id": "cond_on_quest",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 180,
+        "y": 760
+      },
+      "condition": {
+        "type": "npcs_ld:flag",
+        "key": "bram_quest",
+        "value": "started"
+      }
+    },
+    {
+      "id": "cond_talking",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": -60,
+        "y": 880
+      },
+      "condition": {
+        "type": "npcs_ld:talking",
+        "scope": "this_npc"
+      }
+    },
+    {
+      "id": "not_talking",
+      "type": "npcs_ld:gate",
+      "pos": {
+        "x": 180,
+        "y": 880
+      },
+      "comment": "Bram stops calling out to whoever is already standing in front of him.",
+      "mode": "not"
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "go_farm",
+      "pos": {
+        "x": 1040,
+        "y": -40
+      },
+      "comment": "Pinned + no auto_continue: flows straight into the wait, which arms while the line shows. Colored lang-key text.",
+      "text": {
+        "text": "{t:npcs_ld.example_farmer.go_farm}",
+        "color": "green"
+      },
+      "presentation": "pinned"
+    },
+    {
+      "type": "npcs_ld:wait_for",
+      "id": "wait_carrots",
+      "pos": {
+        "x": 1300,
+        "y": -40
+      },
+      "comment": "show_progress draws the live bar; the label is a lang key too.",
+      "condition": {
+        "type": "npcs_ld:block_broken",
+        "block": "minecraft:carrots",
+        "amount": 8
+      },
+      "timeout_ticks": 0,
+      "abandon_radius": 64,
+      "show_progress": true,
+      "progress_label": "{t:npcs_ld.example_farmer.progress}"
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "picked_enough",
+      "pos": {
+        "x": 1560,
+        "y": -40
+      },
+      "text": {
+        "text": "{t:npcs_ld.example_farmer.picked_enough}",
+        "color": "gold"
+      },
+      "presentation": "pinned",
+      "auto_continue": 100
+    }
+  ],
+  "edges": [
+    {
+      "from": "cond_done",
+      "from_port": "true",
+      "to": "done_greeting"
+    },
+    {
+      "from": "cond_done",
+      "from_port": "false",
+      "to": "cond_started"
+    },
+    {
+      "from": "cond_started",
+      "from_port": "true",
+      "to": "greet_again"
+    },
+    {
+      "from": "cond_started",
+      "from_port": "false",
+      "to": "greet_first"
+    },
+    {
+      "from": "greet_first",
+      "from_port": "options",
+      "to": "opt_help"
+    },
+    {
+      "from": "greet_first",
+      "from_port": "options",
+      "to": "opt_bye"
+    },
+    {
+      "from": "opt_help",
+      "to": "start_quest"
+    },
+    {
+      "from": "start_quest",
+      "to": "quest_intro"
+    },
+    {
+      "from": "greet_again",
+      "from_port": "options",
+      "to": "cond_carrots"
+    },
+    {
+      "from": "cond_carrots",
+      "from_port": "true",
+      "to": "opt_found"
+    },
+    {
+      "from": "greet_again",
+      "from_port": "options",
+      "to": "opt_still_looking"
+    },
+    {
+      "from": "opt_found",
+      "to": "reward"
+    },
+    {
+      "from": "reward",
+      "to": "thanks"
+    },
+    {
+      "from": "thanks",
+      "to": "is_hurt"
+    },
+    {
+      "from": "is_hurt",
+      "from_port": "true",
+      "to": "heal_tip"
+    },
+    {
+      "from": "is_hurt",
+      "from_port": "false",
+      "to": "end"
+    },
+    {
+      "from": "passive",
+      "to": "idle_wait"
+    },
+    {
+      "from": "idle_wait",
+      "to": "idle_pick"
+    },
+    {
+      "from": "idle_pick",
+      "from_port": "out1",
+      "to": "idle_mutter"
+    },
+    {
+      "from": "idle_pick",
+      "from_port": "out2",
+      "to": "idle_call"
+    },
+    {
+      "from": "idle_pick",
+      "from_port": "out3",
+      "to": "idle_nudge"
+    },
+    {
+      "from": "cond_on_quest",
+      "from_port": "value",
+      "to": "idle_nudge",
+      "to_port": "visible"
+    },
+    {
+      "from": "idle_mutter",
+      "to": "idle_wait"
+    },
+    {
+      "from": "idle_call",
+      "to": "idle_wait"
+    },
+    {
+      "from": "idle_nudge",
+      "to": "idle_wait"
+    },
+    {
+      "from": "cond_talking",
+      "from_port": "value",
+      "to": "not_talking",
+      "to_port": "inputs"
+    },
+    {
+      "from": "not_talking",
+      "from_port": "value",
+      "to": "idle_mutter",
+      "to_port": "visible"
+    },
+    {
+      "from": "not_talking",
+      "from_port": "value",
+      "to": "idle_call",
+      "to_port": "visible"
+    },
+    {
+      "from": "not_talking",
+      "from_port": "value",
+      "to": "idle_nudge",
+      "to_port": "visible"
+    },
+    {
+      "from": "quest_intro",
+      "to": "go_farm"
+    },
+    {
+      "from": "go_farm",
+      "to": "wait_carrots"
+    },
+    {
+      "from": "wait_carrots",
+      "from_port": "success",
+      "to": "picked_enough"
+    },
+    {
+      "from": "picked_enough",
+      "to": "end"
+    }
+  ],
+  "entries": [
+    {
+      "target": "cond_done"
+    }
+  ]
+}

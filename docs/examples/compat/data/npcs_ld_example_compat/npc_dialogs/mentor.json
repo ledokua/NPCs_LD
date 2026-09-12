@@ -1,0 +1,264 @@
+{
+  "title": "Mentor",
+  "comment": "Compat showcase. Uses Pufferfish's Skills, FTB Quests and Spell Engine types, so it only loads with all three installed \u2014 a dialog with a type from a missing mod is skipped with a log line. The FTB codes are placeholders: replace them with codes from your own quest book.",
+  "nodes": [
+    {
+      "id": "greet",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 0,
+        "y": 0
+      },
+      "text": {
+        "text": "Welcome, apprentice. What do you need?"
+      }
+    },
+    {
+      "id": "opt_spell",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 320,
+        "y": -160
+      },
+      "text": {
+        "text": "Teach me fire."
+      }
+    },
+    {
+      "id": "cond_no_fire",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 620,
+        "y": -160
+      },
+      "comment": "Only offered while the player has neither fire spell anywhere.",
+      "condition": {
+        "type": "spell_engine:has_spell",
+        "spells": [
+          "spell_engine:fireball",
+          "spell_engine:fire_breath"
+        ],
+        "where": "any",
+        "match": "any"
+      }
+    },
+    {
+      "id": "act_teach",
+      "type": "npcs_ld:action",
+      "pos": {
+        "x": 920,
+        "y": -160
+      },
+      "actions": [
+        {
+          "title": "write it into their spell book",
+          "action": {
+            "type": "spell_engine:set_spell",
+            "spells": [
+              "spell_engine:fireball"
+            ],
+            "where": "spell_book",
+            "add": true
+          }
+        },
+        {
+          "title": "a quarter of a level, for effort",
+          "action": {
+            "type": "puffish_skills:give",
+            "category": "puffish_skills:combat",
+            "unit": "percent_of_level",
+            "amount": 25
+          }
+        }
+      ]
+    },
+    {
+      "id": "say_taught",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1220,
+        "y": -160
+      },
+      "auto_continue": 60,
+      "text": {
+        "text": "Feel the warmth. Use it wisely."
+      }
+    },
+    {
+      "id": "opt_points",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 320,
+        "y": 0
+      },
+      "text": {
+        "text": "I have nothing left to spend."
+      }
+    },
+    {
+      "id": "cond_broke",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 620,
+        "y": 0
+      },
+      "condition": {
+        "type": "puffish_skills:points",
+        "category": "puffish_skills:combat",
+        "kind": "left",
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "id": "act_point",
+      "type": "npcs_ld:action",
+      "pos": {
+        "x": 920,
+        "y": 0
+      },
+      "actions": [
+        {
+          "title": "one point, on the house",
+          "action": {
+            "type": "puffish_skills:give",
+            "category": "puffish_skills:combat",
+            "unit": "points",
+            "amount": 1
+          }
+        },
+        {
+          "title": "and show them where it goes",
+          "action": {
+            "type": "puffish_skills:category",
+            "category": "puffish_skills:combat",
+            "op": "open_screen"
+          }
+        }
+      ]
+    },
+    {
+      "id": "opt_quest",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 320,
+        "y": 160
+      },
+      "text": {
+        "text": "I found the lost amulet."
+      }
+    },
+    {
+      "id": "cond_quest",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 620,
+        "y": 160
+      },
+      "comment": "Placeholder code \u2014 the quest book shows a quest's code in its edit screen.",
+      "condition": {
+        "type": "ftbquests:quest",
+        "quest": "1A2B3C4D5E6F7A8B",
+        "state": "available"
+      }
+    },
+    {
+      "id": "act_quest",
+      "type": "npcs_ld:action",
+      "pos": {
+        "x": 920,
+        "y": 160
+      },
+      "actions": [
+        {
+          "title": "hand it in",
+          "action": {
+            "type": "ftbquests:complete",
+            "target": "quest",
+            "code": "1A2B3C4D5E6F7A8B"
+          }
+        },
+        {
+          "title": "open the book on what comes next",
+          "action": {
+            "type": "ftbquests:open_book",
+            "quest": "2B3C4D5E6F7A8B9C"
+          }
+        }
+      ]
+    },
+    {
+      "id": "opt_bye",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 320,
+        "y": 320
+      },
+      "text": {
+        "text": "Nothing today."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "greet",
+      "from_port": "options",
+      "to": "cond_no_fire"
+    },
+    {
+      "from": "cond_no_fire",
+      "from_port": "false",
+      "to": "opt_spell"
+    },
+    {
+      "from": "opt_spell",
+      "from_port": "next",
+      "to": "act_teach"
+    },
+    {
+      "from": "act_teach",
+      "from_port": "next",
+      "to": "say_taught"
+    },
+    {
+      "from": "greet",
+      "from_port": "options",
+      "to": "cond_broke"
+    },
+    {
+      "from": "cond_broke",
+      "from_port": "true",
+      "to": "opt_points"
+    },
+    {
+      "from": "opt_points",
+      "from_port": "next",
+      "to": "act_point"
+    },
+    {
+      "from": "greet",
+      "from_port": "options",
+      "to": "cond_quest"
+    },
+    {
+      "from": "cond_quest",
+      "from_port": "true",
+      "to": "opt_quest"
+    },
+    {
+      "from": "opt_quest",
+      "from_port": "next",
+      "to": "act_quest"
+    },
+    {
+      "from": "greet",
+      "from_port": "options",
+      "to": "opt_bye"
+    }
+  ],
+  "entries": [
+    {
+      "target": "greet"
+    }
+  ]
+}

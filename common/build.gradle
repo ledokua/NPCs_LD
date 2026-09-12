@@ -1,0 +1,64 @@
+// Loader-agnostic code. Only vanilla Minecraft (Mojmap), VectorLib-common and (behind isModLoaded guards)
+// the MultiLoader compat mods below may be referenced here.
+plugins {
+    id 'fabric-loom'
+}
+
+repositories {
+    // Compat targets (compile-only; none are needed at runtime or by users).
+    maven { name = "FTB"; url = "https://maven.ftb.dev/releases" }
+    maven { name = "Architectury"; url = "https://maven.architectury.dev/" }
+    maven { name = "Puffish"; url = "https://maven.puffish.net" }
+    maven { name = "Modrinth"; url = "https://api.modrinth.com/maven"; content { includeGroup "maven.modrinth" } }
+    maven { name = "TwelveIterations"; url = "https://maven.twelveiterations.com/repository/maven-public/"; content { includeGroup "net.blay09.mods" } }
+    maven { name = "Xaero"; url = "https://chocolateminecraft.com/maven"; content { includeGroup "xaero.pac" } }
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-common"
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modCompileOnly "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+    compileOnly files(rootProject.file("libs/VectorLib-common.jar"))
+    // BusyLib is MultiLoader like this mod, so its compat lives here instead of the loader modules.
+    // Refresh with `./gradlew build` in ../BusyLib, then copy common/build/devlibs/BusyLib-common-*-dev.jar
+    // (the -dev jar is the Mojmap-named one; the plain libs/ jar is intermediary-remapped).
+    compileOnly files(rootProject.file("libs/BusyLib-common.jar"))
+
+    // MultiLoader mod compat (conditions/actions/tasks/forms), same rule as BusyLib: these mods ship the
+    // same API classes on Fabric and NeoForge, so the compat compiles here once (against the Fabric
+    // artifacts, which Loom remaps to Mojmap) and the classes land in both loader jars. Each activates
+    // only when its mod is present. transitive = false: exactly these jars, not their POM baggage.
+    // Fabric-ONLY mods (Economy_LD) keep their compat in fabric/ instead.
+    modCompileOnly("dev.ftb.mods:ftb-quests-fabric:2101.1.24") { transitive = false }
+    modCompileOnly("dev.ftb.mods:ftb-library-fabric:2101.1.35") { transitive = false }
+    modCompileOnly("dev.ftb.mods:ftb-teams-fabric:2101.1.10") { transitive = false }
+    modCompileOnly("dev.architectury:architectury-fabric:13.0.8") { transitive = false }
+    modCompileOnly("net.puffish:skillsmod:0.18.3+1.21") { transitive = false }
+    modCompileOnly("maven.modrinth:spell-engine:1.10.3+1.21.1-fabric") { transitive = false }
+    modCompileOnly("net.blay09.mods:waystones-fabric:21.1.42+1.21.1") { transitive = false }
+    modCompileOnly("net.blay09.mods:balm-fabric:21.0.65+1.21.1") { transitive = false }
+    modCompileOnly("maven.modrinth:dungeon-difficulty:3.8.0+1.21.1-fabric") { transitive = false }
+    // OPAC publishes its MultiLoader common module as a plain Mojmap jar, so no Loom remap (plain
+    // compileOnly, like the local common jars above) and one artifact covers both loaders.
+    compileOnly("xaero.pac:open-parties-and-claims-common-1.21.1:0.30.3") { transitive = false }
+
+    // Compile-only above, but the tests parse client-side codecs (dialog styles) and name VectorLib types
+    // outright, so it has to be on their classpath at both compile and run time.
+    testImplementation files(rootProject.file("libs/VectorLib-common.jar"))
+    testImplementation files(rootProject.file("libs/BusyLib-common.jar"))
+
+    testImplementation platform('org.junit:junit-bom:5.11.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+loom {
+    runs {
+        client { ideConfigGenerated = false }
+        server { ideConfigGenerated = false }
+    }
+}

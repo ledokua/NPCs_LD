@@ -1,0 +1,39 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "npcs_ld"
+version = "${version}"
+displayName = "NPCs_LD"
+authors = "LeDok"
+description = '''NPCs with node-graph dialogs, themes and an in-game editor.'''
+
+[[dependencies.npcs_ld]]
+modId = "neoforge"
+type = "required"
+versionRange = "[${neoforge_version},)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.npcs_ld]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft_version}]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.npcs_ld]]
+modId = "vectorlib"
+type = "required"
+versionRange = "[${vectorlib_version},)"
+ordering = "AFTER"
+side = "BOTH"
+
+# BusyLib compat registers a dialog condition when the mod is present.
+[[dependencies.npcs_ld]]
+modId = "busylib"
+type = "optional"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"

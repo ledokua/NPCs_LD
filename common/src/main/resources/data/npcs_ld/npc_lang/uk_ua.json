@@ -1,0 +1,6 @@
+{
+  "npcs_ld.example_farmer.quest_intro": "Дякую тобі. Принеси мені вісім морквин — я віддячу. На старих грядках позаду ще щось росте.",
+  "npcs_ld.example_farmer.go_farm": "Ну ж бо — назбирай моркви на полі. Я рахуватиму тут, угорі.",
+  "npcs_ld.example_farmer.progress": "Зібрано моркви",
+  "npcs_ld.example_farmer.picked_enough": "Цього досить! Неси її мені."
+}

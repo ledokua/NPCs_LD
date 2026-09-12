@@ -1,0 +1,171 @@
+{
+  "title": "Tutorial: wooden pickaxe",
+  "comment": "Showcase of the free-walk quest flow. Step lines are pinned with NO auto_continue, so the server flows straight into the wait_for in the same walk — the wait is armed the instant the line appears, and a step done while the text is still typing counts (the next line replaces it at once). Conditions used: block_broken (#tag), menu_open, item, talked_again; every wait shares one timeout ending, and the abandon radius closes the quest if the player wanders off. Give this dialog to any NPC to try it (survival: creative breaks don't count toward block stats).",
+  "nodes": [
+    {
+      "type": "npcs_ld:dialog",
+      "id": "d_hello",
+      "pos": { "x": 0, "y": 0 },
+      "text": "Hello, {player}! Want to learn how to craft your first wooden pickaxe?"
+    },
+    {
+      "type": "npcs_ld:option",
+      "id": "o_yes",
+      "pos": { "x": 260, "y": -60 },
+      "text": "Teach me!"
+    },
+    {
+      "type": "npcs_ld:option",
+      "id": "o_no",
+      "pos": { "x": 260, "y": 60 },
+      "text": "Maybe later."
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "d_bye",
+      "pos": { "x": 520, "y": 60 },
+      "text": "See you around!"
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "d_step1",
+      "pos": { "x": 520, "y": -60 },
+      "comment": "Pinned + no auto_continue: the wait behind it arms in the same walk.",
+      "text": "First things first: punch a tree and break a log — any log will do.",
+      "style": "npcs_ld:pinned",
+      "presentation": "pinned"
+    },
+    {
+      "type": "npcs_ld:wait_for",
+      "id": "wf_logs",
+      "pos": { "x": 780, "y": -60 },
+      "comment": "Counts breaks from when the wait starts, summed over the #logs tag.",
+      "condition": {
+        "type": "npcs_ld:block_broken",
+        "block": "#minecraft:logs",
+        "amount": 1
+      },
+      "timeout_ticks": 6000,
+      "abandon_radius": 96
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "d_step2",
+      "pos": { "x": 1040, "y": -60 },
+      "text": "Good! Turn it into planks and sticks, then open a crafting table.",
+      "style": "npcs_ld:pinned",
+      "presentation": "pinned"
+    },
+    {
+      "type": "npcs_ld:wait_for",
+      "id": "wf_menu",
+      "pos": { "x": 1300, "y": -60 },
+      "condition": {
+        "type": "npcs_ld:menu_open",
+        "menu": "minecraft:crafting"
+      },
+      "timeout_ticks": 6000,
+      "abandon_radius": 96
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "d_step3",
+      "pos": { "x": 1560, "y": -60 },
+      "text": "That's it! Now craft a wooden pickaxe: three planks across the top, two sticks below.",
+      "style": "npcs_ld:pinned",
+      "presentation": "pinned"
+    },
+    {
+      "type": "npcs_ld:wait_for",
+      "id": "wf_item",
+      "pos": { "x": 1820, "y": -60 },
+      "condition": {
+        "type": "npcs_ld:item",
+        "item": "minecraft:wooden_pickaxe"
+      },
+      "timeout_ticks": 6000,
+      "abandon_radius": 96
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "d_step4",
+      "pos": { "x": 2080, "y": -60 },
+      "text": "A fine pickaxe! Come back and talk to me when you're ready.",
+      "style": "npcs_ld:pinned",
+      "presentation": "pinned"
+    },
+    {
+      "type": "npcs_ld:wait_for",
+      "id": "wf_back",
+      "pos": { "x": 2340, "y": -60 },
+      "comment": "Right-clicking the NPC again while this waits is the signal — it does not restart the dialog.",
+      "condition": {
+        "type": "npcs_ld:talked_again"
+      },
+      "timeout_ticks": 12000,
+      "abandon_radius": 96
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "d_done",
+      "pos": { "x": 2600, "y": -60 },
+      "comment": "Back to a normal locked screen for the finale.",
+      "text": "You're a natural, {player}! Take this — a snack for the road."
+    },
+    {
+      "type": "npcs_ld:action",
+      "id": "a_reward",
+      "pos": { "x": 2860, "y": -60 },
+      "actions": [
+        {
+          "type": "npcs_ld:give_item",
+          "item": "minecraft:bread",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "type": "npcs_ld:dialog",
+      "id": "d_giveup",
+      "pos": { "x": 1560, "y": 140 },
+      "comment": "Every timeout lands here; auto_continue paces the line, then the close action ends it.",
+      "text": "No rush. Come talk to me whenever you like.",
+      "style": "npcs_ld:pinned",
+      "presentation": "pinned",
+      "auto_continue": 100
+    },
+    {
+      "type": "npcs_ld:action",
+      "id": "a_end",
+      "pos": { "x": 1820, "y": 140 },
+      "actions": [
+        {
+          "type": "npcs_ld:close_dialog"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    { "from": "d_hello", "from_port": "options", "to": "o_yes" },
+    { "from": "d_hello", "from_port": "options", "to": "o_no" },
+    { "from": "o_no", "to": "d_bye" },
+    { "from": "o_yes", "to": "d_step1" },
+    { "from": "d_step1", "to": "wf_logs" },
+    { "from": "wf_logs", "from_port": "success", "to": "d_step2" },
+    { "from": "wf_logs", "from_port": "timeout", "to": "d_giveup" },
+    { "from": "d_step2", "to": "wf_menu" },
+    { "from": "wf_menu", "from_port": "success", "to": "d_step3" },
+    { "from": "wf_menu", "from_port": "timeout", "to": "d_giveup" },
+    { "from": "d_step3", "to": "wf_item" },
+    { "from": "wf_item", "from_port": "success", "to": "d_step4" },
+    { "from": "wf_item", "from_port": "timeout", "to": "d_giveup" },
+    { "from": "d_step4", "to": "wf_back" },
+    { "from": "wf_back", "from_port": "success", "to": "d_done" },
+    { "from": "wf_back", "from_port": "timeout", "to": "d_giveup" },
+    { "from": "d_done", "to": "a_reward" },
+    { "from": "d_giveup", "to": "a_end" }
+  ],
+  "entries": [
+    { "target": "d_hello" }
+  ]
+}

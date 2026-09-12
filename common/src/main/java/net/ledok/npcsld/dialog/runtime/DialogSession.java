@@ -1,0 +1,678 @@
+package net.ledok.npcsld.dialog.runtime;
+
+import net.ledok.npcsld.NpcsLd;
+import net.ledok.npcsld.dialog.DialogGraph;
+import net.ledok.npcsld.dialog.DialogManager;
+import net.ledok.npcsld.dialog.Edge;
+import net.ledok.npcsld.dialog.EntryEdge;
+import net.ledok.npcsld.dialog.PortDef;
+import net.ledok.npcsld.dialog.action.Action;
+import net.ledok.npcsld.dialog.node.ActionNode;
+import net.ledok.npcsld.dialog.node.ConditionNode;
+import net.ledok.npcsld.dialog.node.DialogNode;
+import net.ledok.npcsld.dialog.node.GateNode;
+import net.ledok.npcsld.dialog.node.GraphNode;
+import net.ledok.npcsld.dialog.node.GroupNode;
+import net.ledok.npcsld.dialog.node.InputPinNode;
+import net.ledok.npcsld.dialog.node.OptionNode;
+import net.ledok.npcsld.dialog.node.OutputPinNode;
+import net.ledok.npcsld.network.DialogNetwork;
+import net.ledok.npcsld.network.DialogPayloads;
+import net.ledok.npcsld.util.Placeholders;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * One player's conversation with one NPC (or with no NPC, via {@code /npcs_ld talk}). Server-authoritative:
+ * walks the graph, evaluates conditions, executes actions, and only ever sends the client what to display.
+ */
+public final class DialogSession {
+    private static final int MAX_STEPS = 256;
+    private static final int MAX_BOOL_DEPTH = 32;
+    /** Splits inside splits: bounds recursion, which MAX_STEPS (a per-walk loop guard) does not. */
+    private static final int MAX_BRANCH_DEPTH = 16;
+
+    /** A graph being walked; groups push a frame that returns through {@code returnNode}'s output ports. */
+    private record Frame(DialogGraph graph, @Nullable String returnNode) {}
+
+    /** A position while walking: the node just arrived at and the input port the edge used (null at starts). */
+    private record Hop(String node, @Nullable String viaPort) {}
+
+    /** An option offered to the player; index is its position in the sent list. */
+    private record Offered(OptionNode node, boolean enabled) {}
+
+    private final int id;
+    private final ServerPlayer player;
+    private final @Nullable Entity npc;
+    private final ServerDialogContext ctx;
+
+    private ResourceLocation graphId;
+    private final Optional<ResourceLocation> defaultStyle;
+    private final Deque<Frame> frames = new ArrayDeque<>();
+    private @Nullable DialogNode current;
+    private List<Offered> offered = List.of();
+    private boolean canContinue;
+    /** Bumped for every line sent; a Choose quoting an older one is answering a line we have left. */
+    private int viewId;
+    /** One line and one wait may be claimed per walk; the rest of a Split's branches only run side effects. */
+    private boolean lineClaimed;
+    private boolean waitClaimed;
+    private int branchDepth;
+    /** Step budget shared by a whole walk, Split branches included, so branching cannot multiply the work. */
+    private int stepsLeft;
+    /** Bumped whenever {@link #start()} swaps the graph; a Split loop stops if that happened under it. */
+    private int graphGeneration;
+    private boolean closed;
+    private boolean closeRequested;
+    private @Nullable ResourceLocation openRequested;
+    /** The player right-clicked the NPC again while parked in a wait; read by the talked_again condition. */
+    private boolean interactPending;
+    /** Where the conversation started (the NPC, or the player for command-opened dialogs). */
+    private final net.minecraft.world.phys.Vec3 anchorPos;
+    private final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> anchorDim;
+
+    DialogSession(int id, ServerPlayer player, @Nullable Entity npc, ResourceLocation graphId, Optional<ResourceLocation> defaultStyle) {
+        this.defaultStyle = defaultStyle;
+        this.id = id;
+        this.player = player;
+        this.npc = npc;
+        this.graphId = graphId;
+        this.ctx = new ServerDialogContext(this);
+        Entity at = npc != null ? npc : player;
+        this.anchorPos = at.position();
+        this.anchorDim = at.level().dimension();
+    }
+
+    public int id() { return id; }
+    public ServerPlayer player() { return player; }
+    public @Nullable Entity npc() { return npc; }
+    public ResourceLocation graphId() { return graphId; }
+    public boolean isClosed() { return closed; }
+    public @Nullable DialogNode currentNode() { return current; }
+    public net.minecraft.world.phys.Vec3 anchorPos() { return anchorPos; }
+    public net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> anchorDim() { return anchorDim; }
+    /** True while parked in a Wait / WaitFor node. */
+    public boolean isWaiting() { return waiting != null; }
+    public boolean interactPending() { return interactPending; }
+
+    /**
+     * The player right-clicked the session's NPC again mid-conversation. Only meaningful while parked in a
+     * wait (a wait_for on the talked_again condition consumes it); any walk clears it.
+     */
+    public void noteReinteract() { interactPending = true; }
+
+    // ---------------------------------------------------------------- client-reported conditions
+
+    /** Bumped per client-watched wait armed; a stale WatchSatisfied names an older one and is ignored. */
+    private int watchId;
+    private int watchSatisfiedId;
+
+    /** True while the client has reported the currently watched condition as passed. */
+    public boolean clientWatchSatisfied() { return watchId != 0 && watchSatisfiedId == watchId; }
+
+    public void handleWatchSatisfied(int id) {
+        if (id == watchId) watchSatisfiedId = id;
+    }
+
+    /** Ship a {@link net.ledok.npcsld.dialog.condition.ClientCondition} to the client to watch. */
+    private void startClientWatch(net.ledok.npcsld.dialog.condition.Condition condition) {
+        var json = net.ledok.npcsld.dialog.condition.Condition.CODEC
+                .encodeStart(net.ledok.npcsld.dialog.DialogManager.ops(), condition).result();
+        if (json.isEmpty()) {
+            NpcsLd.LOGGER.warn("Dialog {}: client condition {} does not encode; the wait can only time out",
+                    graphId, net.ledok.npcsld.dialog.condition.ConditionTypes.REGISTRY.idOf(condition.type()));
+            return;
+        }
+        watchId++;
+        DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.WatchCondition(
+                id, watchId, net.ledok.npcsld.dialog.DialogManager.GSON.toJson(json.get())));
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    /** Start (or restart) at the graph's entry edges. */
+    void start() {
+        DialogGraph graph = DialogManager.get().graph(graphId);
+        if (graph == null) {
+            NpcsLd.LOGGER.warn("Dialog {} not found for {}", graphId, player.getGameProfile().getName());
+            close();
+            return;
+        }
+        graphGeneration++;
+        // Everything below points into the graph being abandoned.
+        current = null;
+        waiting = null;
+        interactPending = false;
+        frames.clear();
+        frames.push(new Frame(graph, null));
+        Optional<String> start = pickStart(graph);
+        if (start.isEmpty()) {
+            close();
+            return;
+        }
+        run(start.get());
+    }
+
+    /**
+     * Player picked an option ({@code index}) or pressed continue ({@code -1}) on the line {@code viewId}.
+     * <p>
+     * The id is what stops a click and a self-continuing timer from both landing and skipping a line: only
+     * the answer to the line currently on screen is acted on, and sending the line bumps the id.
+     */
+    public void choose(int viewId, int index) {
+        if (closed || current == null) return;
+        if (viewId != this.viewId) return; // answering a line we have already moved past
+        if (index == DialogPayloads.Choose.CONTINUE) {
+            if (!canContinue) return;
+            DialogNode from = current;
+            current = null;
+            runFrom(advance(from.id(), PortDef.NEXT));
+            return;
+        }
+        if (index < 0 || index >= offered.size()) return;
+        Offered o = offered.get(index);
+        // Re-check on the server: the client cannot unlock a disabled option.
+        if (!o.enabled()) return;
+        current = null;
+        runFrom(advance(o.node().id(), PortDef.NEXT));
+    }
+
+    public void close() {
+        if (closed) return;
+        closed = true;
+        current = null;
+        waiting = null;
+        DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.Close(id));
+        DialogSessions.remove(this);
+        net.ledok.npcsld.api.DialogEvents.fireEnded(player, npc, graphId);
+    }
+
+    void requestClose() { closeRequested = true; }
+    void requestOpen(ResourceLocation dialog) { openRequested = dialog; }
+
+    // ---------------------------------------------------------------- graph walking
+
+    /**
+     * Follow every entry wire, forking through condition / gate nodes; among the nodes reached on a passing branch
+     * the dialog with the highest priority wins (non-dialog nodes count as 0; ties keep wire order).
+     */
+    private Optional<String> pickStart(DialogGraph graph) {
+        return pickFrom(graph, graph.entries().stream().map(EntryEdge::target).toList());
+    }
+
+    /** Same forking pick, seeded from arbitrary node ids (entry targets, or an input pin's wires). */
+    private Optional<String> pickFrom(DialogGraph graph, List<String> seeds) {
+        List<GraphNode> candidates = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String s : seeds) collectStart(graph, s, true, seen, candidates);
+        GraphNode best = null;
+        for (GraphNode n : candidates) {
+            int p = n instanceof DialogNode d ? d.priority() : 0;
+            int bp = best instanceof DialogNode bd ? bd.priority() : 0;
+            if (best == null || p > bp) best = n;
+        }
+        return Optional.ofNullable(best).map(GraphNode::id);
+    }
+
+    private void collectStart(DialogGraph graph, @Nullable String nodeId, boolean pass, Set<String> seen, List<GraphNode> out) {
+        GraphNode n = nodeId == null ? null : graph.node(nodeId);
+        if (n == null || !seen.add(n.id())) return;
+        switch (n) {
+            case ConditionNode c -> {
+                boolean v = evalBool(c, 0);
+                for (Edge e : graph.outgoing(c.id(), v ? PortDef.TRUE : PortDef.FALSE)) collectStart(graph, e.toNode(), pass, seen, out);
+            }
+            case GateNode g -> {
+                boolean v = evalBool(g, 0);
+                for (Edge e : graph.outgoing(g.id(), v ? PortDef.TRUE : PortDef.FALSE)) collectStart(graph, e.toNode(), pass, seen, out);
+            }
+            default -> { if (pass) out.add(n); }
+        }
+    }
+
+    /** Walk from {@code nodeId} until a dialog node is presented or the conversation ends. */
+    private void run(@Nullable String nodeId) {
+        runFrom(nodeId == null ? null : new Hop(nodeId, null));
+    }
+
+    /**
+     * One complete walk. Only this entry point may end the conversation when the flow runs out — a Split's
+     * branches go through {@link #walk} so an exhausted branch does not close a session the next one is
+     * about to use.
+     */
+    private void runFrom(@Nullable Hop cur) {
+        lineClaimed = false;
+        waitClaimed = false;
+        // A fresh walk supersedes any pause left from the last one. That includes a Wait armed by a Split
+        // branch other than the one that showed the line: this runtime has a single cursor, so answering
+        // the line is the end of that fan-out rather than the start of a second thread.
+        waiting = null;
+        // Any progression consumes a pending re-click; a wait_for on talked_again saw it if it mattered.
+        interactPending = false;
+        stepsLeft = MAX_STEPS;
+        walk(cur);
+        if (!closed && current == null && waiting == null) close(); // ran off the end (or hit the step guard)
+    }
+
+    private void walk(@Nullable Hop cur) {
+        while (cur != null && !closed && stepsLeft-- > 0) {
+            GraphNode node = frames.peek().graph().node(cur.node());
+            if (node == null) {
+                NpcsLd.LOGGER.warn("Dialog {}: unknown node '{}'", graphId, cur.node());
+                cur = advance(cur.node(), PortDef.NEXT);
+                continue;
+            }
+            switch (node) {
+                case ActionNode a -> {
+                    // Every action in the list runs; open/close dialog apply after the whole list.
+                    for (Action action : a.actions()) action.execute(ctx);
+                    if (openRequested != null) {
+                        ResourceLocation next = openRequested;
+                        openRequested = null;
+                        closeRequested = false;
+                        graphId = next;
+                        start();
+                        return;
+                    }
+                    if (closeRequested) { closeRequested = false; close(); return; }
+                    cur = advance(a.id(), PortDef.NEXT);
+                }
+                case ConditionNode c -> cur = advance(c.id(), c.condition().test(ctx) ? PortDef.TRUE : PortDef.FALSE);
+                case GateNode g -> cur = advance(g.id(), evalBool(g, 0) ? PortDef.TRUE : PortDef.FALSE);
+                case GroupNode grp -> {
+                    // Enter through the port the wire used (each port is an input pin); entries and other
+                    // port-less arrivals use the topmost flow pin. No flow pins → the group is skipped.
+                    InputPinNode pin = cur.viaPort() != null && grp.graph().node(cur.viaPort()) instanceof InputPinNode p
+                            && p.kind() == PortDef.Kind.FLOW ? p : grp.firstFlowInput().orElse(null);
+                    if (pin == null) {
+                        cur = grp.outputPins().stream().filter(p -> p.kind() == PortDef.Kind.FLOW).findFirst()
+                                .map(p -> advance(grp.id(), p.id())).orElse(null);
+                    } else {
+                        frames.push(new Frame(grp.graph(), grp.id()));
+                        cur = new Hop(pin.id(), null);
+                    }
+                }
+                case InputPinNode p -> {
+                    if (p.kind() != PortDef.Kind.FLOW) { cur = null; } // value pins never carry flow
+                    else {
+                        // Like the entry box: fork through condition / gate wires, highest dialog priority wins.
+                        DialogGraph g = frames.peek().graph();
+                        Optional<String> start = pickFrom(g, g.outgoing(p.id(), PortDef.OUT).stream().map(Edge::toNode).toList());
+                        cur = start.map(s -> new Hop(s, null)).orElse(null);
+                    }
+                }
+                case OutputPinNode p -> {
+                    if (p.kind() != PortDef.Kind.FLOW || frames.size() <= 1 || frames.peek().returnNode() == null) { cur = null; }
+                    else {
+                        Frame frame = frames.pop();
+                        cur = advance(frame.returnNode(), p.id());
+                    }
+                }
+                case net.ledok.npcsld.dialog.node.RandomNode r -> {
+                    DialogGraph g = frames.peek().graph();
+                    List<String> connected = new ArrayList<>();
+                    for (int pi = 0; pi <= r.weights().size(); pi++) {
+                        String port = net.ledok.npcsld.dialog.node.RandomNode.portName(pi);
+                        if (!g.outgoing(r.id(), port).isEmpty()) connected.add(port);
+                    }
+                    String picked = net.ledok.npcsld.dialog.node.RandomNode.pick(r, connected, player.getRandom());
+                    cur = picked == null ? null : advance(r.id(), picked);
+                }
+                case net.ledok.npcsld.dialog.node.SplitNode sp -> {
+                    // Every wired exit runs, in port order, on this one cursor.
+                    List<Hop> branches = new ArrayList<>();
+                    for (int pi = 0; pi <= sp.exits(); pi++) {
+                        Hop h = advance(sp.id(), net.ledok.npcsld.dialog.node.SplitNode.portName(pi));
+                        if (h != null) branches.add(h);
+                    }
+                    cur = null;
+                    if (branches.isEmpty() || branchDepth >= MAX_BRANCH_DEPTH) break;
+                    // Each branch starts from the frame stack the Split was reached in, so one that walks
+                    // into a group — or back out of one — cannot leave the next branch in the wrong graph.
+                    // The branch that claims the conversation is the exception: whatever stack it ended on
+                    // is where the player's answer has to resolve, so that one is kept instead.
+                    List<Frame> atSplit = List.copyOf(frames);
+                    List<Frame> claimedAt = null;
+                    int generation = graphGeneration;
+                    branchDepth++;
+                    try {
+                        for (Hop branch : branches) {
+                            boolean hadLine = lineClaimed;
+                            walk(branch);
+                            // A branch that opened another dialog owns the session now; its graph is not ours.
+                            if (closed || graphGeneration != generation) break;
+                            if (!hadLine && lineClaimed) claimedAt = List.copyOf(frames);
+                            restoreFrames(atSplit);
+                        }
+                    } finally {
+                        // An action throwing must not leave the depth counter or the frame stack skewed —
+                        // the session outlives the exception and every later walk would run in the wrong graph.
+                        branchDepth--;
+                        if (!closed && graphGeneration == generation) {
+                            restoreFrames(claimedAt != null ? claimedAt : atSplit);
+                        }
+                    }
+                }
+                case net.ledok.npcsld.dialog.node.WaitNode w -> {
+                    Hop next = advance(w.id(), PortDef.NEXT);
+                    if (next != null && !waitClaimed) { // an earlier Split branch may already own the pause
+                        waitClaimed = true;
+                        waiting = new WaitState(next, List.of(), net.ledok.npcsld.dialog.node.WaitForNode.Mode.ALL, null,
+                                player.serverLevel().getServer().getTickCount() + w.ticks(), 0, new long[0], List.copyOf(frames), null);
+                    }
+                    cur = null;
+                }
+                case net.ledok.npcsld.dialog.node.WaitForNode wf -> {
+                    List<net.ledok.npcsld.dialog.condition.Condition> conds = wf.conditions();
+                    boolean client = conds.stream().anyMatch(c -> c instanceof net.ledok.npcsld.dialog.condition.ClientCondition);
+                    boolean counting = conds.stream().anyMatch(c -> c instanceof net.ledok.npcsld.dialog.condition.CountingCondition);
+                    if (waitClaimed) {
+                        cur = null; // an earlier Split branch already owns the pause
+                    } else if (!conds.isEmpty() && !client && !counting && !lineClaimed && testNow(wf, conds)) {
+                        // Already-satisfied state passes straight through: the player may have done the
+                        // step while the line was still typing. Not when this walk already presented a
+                        // line (the Split line-plus-wait pattern) — walking on would skip the next line,
+                        // and the parked wait's first poll passes within a few ticks anyway. Client
+                        // conditions can't be pre-tested (their watch is not even armed yet); counting
+                        // ones count from the wait's start, so their lifetime test would be wrong here.
+                        cur = advance(wf.id(), PortDef.SUCCESS);
+                    } else {
+                        waitClaimed = true;
+                        // Armed even with nothing wired: an unwired outcome simply ends the conversation
+                        // when it fires (the validator warns about it at authoring time). An empty
+                        // condition list arms too and can only time out (also flagged by the validator).
+                        long now = player.serverLevel().getServer().getTickCount();
+                        long[] baselines = new long[conds.size()];
+                        for (int ci = 0; ci < conds.size(); ci++) {
+                            baselines[ci] = conds.get(ci) instanceof net.ledok.npcsld.dialog.condition.CountingCondition cc
+                                    ? cc.count(ctx) : 0;
+                        }
+                        waiting = new WaitState(advance(wf.id(), PortDef.TIMEOUT), conds, wf.mode(),
+                                advance(wf.id(), PortDef.SUCCESS),
+                                wf.timeoutTicks() <= 0 ? Long.MAX_VALUE : now + wf.timeoutTicks(),
+                                wf.abandonRadius(), baselines, List.copyOf(frames), wf);
+                        // One watch per wait: the first client condition is the one the client reports on
+                        // (the validator warns when a wait holds more than one).
+                        conds.stream().filter(c -> c instanceof net.ledok.npcsld.dialog.condition.ClientCondition)
+                                .findFirst().ifPresent(this::startClientWatch);
+                        lastProgressSent = -1;
+                        lastProgressIndex = -1;
+                        sendProgress(waiting); // the bar appears the moment the wait arms, at 0 / N
+                        cur = null;
+                    }
+                }
+                case net.ledok.npcsld.dialog.node.BubbleNode b -> {
+                    // An aside: it pops above the NPC's head and the conversation continues at once.
+                    if (npc instanceof net.ledok.npcsld.npc.NpcEntity n) {
+                        DialogGraph g = frames.peek().graph();
+                        n.broadcastBubble(g, b, b.text(), b.effectiveDuration(), b.range());
+                    }
+                    cur = advance(b.id(), PortDef.NEXT);
+                }
+                case DialogNode d -> {
+                    boolean hadLine = lineClaimed;
+                    present(d);
+                    // A pinned line cannot be clicked, so one without an auto-continue timer (and with no
+                    // option the player could pick) hands the flow straight on in the same walk: a
+                    // wait_for behind it is armed the instant the line appears, and completing the step
+                    // while the text is still typing counts. A pinned line WITH auto-continue keeps the
+                    // paced behavior (line-after-line intros).
+                    boolean pinnedFlow = !hadLine && lineClaimed && canContinue && d.autoContinue() <= 0
+                            && d.presentation().filter("pinned"::equals).isPresent();
+                    if (!pinnedFlow) return;
+                    cur = advance(d.id(), PortDef.NEXT);
+                }
+                case OptionNode o -> cur = advance(o.id(), PortDef.NEXT); // options are normally reached via choose()
+                default -> cur = advance(node.id(), PortDef.NEXT);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- waiting (Wait / WaitFor nodes)
+
+    /** How often (in ticks) a WaitFor condition is polled — steps like "opened a crafting table" don't need per-tick precision. */
+    private static final int WAIT_FOR_POLL = 5;
+    /** How often (in ticks) the abandon-radius check runs. */
+    private static final int ABANDON_CHECK = 20;
+
+    /** True when {@code wf}'s conditions, combined by its mode, pass right now (plain tests only). */
+    private boolean testNow(net.ledok.npcsld.dialog.node.WaitForNode wf,
+                            List<net.ledok.npcsld.dialog.condition.Condition> conds) {
+        boolean[] values = new boolean[conds.size()];
+        for (int ci = 0; ci < conds.size(); ci++) values[ci] = conds.get(ci).test(ctx);
+        return wf.mode().combine(values);
+    }
+
+    /**
+     * A parked walk. {@code next} is where a plain Wait resumes — or where a WaitFor's timeout leads;
+     * {@code conditions}/{@code success} are set only for a WaitFor (a plain Wait carries an empty list).
+     * {@code baselines} hold each counting condition's total when the wait armed, so "break 5 logs" means
+     * five from now on, not lifetime. {@code frames} is the frame stack the pause was reached in — a
+     * Split branch can arm a wait inside a group another left.
+     */
+    private record WaitState(@Nullable Hop next, List<net.ledok.npcsld.dialog.condition.Condition> conditions,
+                             net.ledok.npcsld.dialog.node.WaitForNode.Mode mode,
+                             @Nullable Hop success, long deadline, double abandonRadius, long[] baselines,
+                             List<Frame> frames, @Nullable net.ledok.npcsld.dialog.node.WaitForNode source) {}
+
+    private @Nullable WaitState waiting;
+    /** Last progress value pushed to the client for the current wait; -1 = nothing sent yet. */
+    private int lastProgressSent = -1;
+    /** Which condition the last progress row was for — the row hands over as counters complete. */
+    private int lastProgressIndex = -1;
+
+    /**
+     * Push the wait's live progress ("3 / 5") to the client, when the node asks for it and the condition
+     * can count. Sent on arming and whenever the value changes — at most once per poll.
+     */
+    private void sendProgress(WaitState w) {
+        if (w.source() == null || !w.source().showProgress()) return;
+        // The row belongs to the first counting condition still short of its target; each one that
+        // completes hands it to the next, and with all of them done the last row stays at N / N.
+        int pick = -1, current = 0, target = 0;
+        try {
+            for (int ci = 0; ci < w.conditions().size(); ci++) {
+                if (!(w.conditions().get(ci) instanceof net.ledok.npcsld.dialog.condition.CountingCondition cc)) continue;
+                target = cc.amount();
+                current = (int) Math.max(0, Math.min(target, cc.count(ctx) - w.baselines()[ci]));
+                pick = ci;
+                if (current < target) break;
+            }
+        } catch (RuntimeException e) {
+            return; // the poll's own try/catch owns error handling; a progress read must never close a session
+        }
+        if (pick < 0) return; // no counting condition — nothing to draw
+        if (pick == lastProgressIndex && current == lastProgressSent) return;
+        lastProgressIndex = pick;
+        lastProgressSent = current;
+        String label = w.source().progressLabel();
+        // The label goes through the placeholder pipe like any dialog text: {player}, {t:lang.key}, ...
+        DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.WaitProgress(id,
+                label.isBlank() ? net.minecraft.network.chat.Component.empty()
+                        : net.ledok.npcsld.util.Placeholders.apply(
+                                net.minecraft.network.chat.Component.literal(label), player, npc),
+                current, target));
+    }
+
+    /** Called every server tick by {@link DialogSessions}. */
+    void tickWait(long serverTick) {
+        if (closed || waiting == null) return;
+        WaitState w = waiting;
+        if (w.abandonRadius() > 0 && serverTick % ABANDON_CHECK == 0
+                && (player.level().dimension() != anchorDim
+                    || player.position().distanceToSqr(anchorPos) > w.abandonRadius() * w.abandonRadius())) {
+            close(); // the player walked out on a parked conversation; nothing client-side would ever report it
+            return;
+        }
+        if (!w.conditions().isEmpty() && serverTick % WAIT_FOR_POLL == 0) {
+            boolean pass;
+            try {
+                // Counting conditions measure growth since the wait armed, not the lifetime total.
+                boolean[] values = new boolean[w.conditions().size()];
+                for (int ci = 0; ci < values.length; ci++) {
+                    var c = w.conditions().get(ci);
+                    values[ci] = c instanceof net.ledok.npcsld.dialog.condition.CountingCondition cc
+                            ? cc.count(ctx) - w.baselines()[ci] >= cc.amount()
+                            : c.test(ctx);
+                }
+                pass = w.mode().combine(values);
+            } catch (RuntimeException e) {
+                // Polled every few ticks — a throwing condition would otherwise log forever.
+                NpcsLd.LOGGER.error("Dialog {}: wait_for condition failed for {}", graphId, player.getGameProfile().getName(), e);
+                close();
+                return;
+            }
+            if (pass) { resume(w, w.success()); return; }
+            sendProgress(w);
+        }
+        if (serverTick >= w.deadline()) resume(w, w.next());
+    }
+
+    /** Leave the parked state through {@code hop} (null ends the conversation, as ever). */
+    private void resume(WaitState w, @Nullable Hop hop) {
+        waiting = null;
+        // Resume in the graph the wait was reached in, not wherever the last walk happened to end.
+        restoreFrames(w.frames());
+        runFrom(hop);
+    }
+
+    /** Put the frame stack back exactly as {@code snapshot} had it (top of stack first). */
+    private void restoreFrames(List<Frame> snapshot) {
+        frames.clear();
+        for (int i = snapshot.size() - 1; i >= 0; i--) frames.push(snapshot.get(i));
+    }
+
+    /**
+     * The next position after leaving {@code (nodeId, port)} in the current frame, or null when nothing is
+     * wired there (the conversation ends; groups exit only through their output pins).
+     */
+    private @Nullable Hop advance(String nodeId, String port) {
+        return frames.peek().graph().outgoing(nodeId, port).stream().findFirst()
+                .map(e -> new Hop(e.toNode(), e.toPort())).orElse(null);
+    }
+
+    /**
+     * Follow {@code port} out of {@code nodeId}: option nodes are collected ({@code pass} = the branch leading here
+     * held); condition and gate nodes fork into their true / false ports. Options on a failed branch are dropped
+     * unless their lock mode says to show them disabled.
+     */
+    private void collectOptions(DialogGraph graph, String nodeId, String port, boolean pass, Set<String> seen, List<Offered> out) {
+        for (Edge e : graph.outgoing(nodeId, port)) {
+            GraphNode t = graph.node(e.toNode());
+            switch (t) {
+                case OptionNode o -> {
+                    if (!seen.add(o.id())) continue;
+                    if (pass) out.add(new Offered(o, true));
+                    else if (o.lockMode() == OptionNode.LockMode.DISABLE) out.add(new Offered(o, false));
+                }
+                case ConditionNode c -> {
+                    if (!seen.add(c.id())) continue;
+                    boolean v = evalBool(c, 0);
+                    collectOptions(graph, c.id(), PortDef.TRUE, pass && v, seen, out);
+                    collectOptions(graph, c.id(), PortDef.FALSE, pass && !v, seen, out);
+                }
+                case GateNode g -> {
+                    if (!seen.add(g.id())) continue;
+                    boolean v = evalBool(g, 0);
+                    collectOptions(graph, g.id(), PortDef.TRUE, pass && v, seen, out);
+                    collectOptions(graph, g.id(), PortDef.FALSE, pass && !v, seen, out);
+                }
+                case null, default -> {}
+            }
+        }
+    }
+
+    /**
+     * A graph while evaluating boolean values: {@code parent} is the enclosing level and {@code groupId} the
+     * group node there whose sub-graph this is (both null at the root). Lets values cross group boundaries.
+     */
+    private record EvalCtx(DialogGraph graph, @Nullable EvalCtx parent, @Nullable String groupId) {}
+
+    /** The context of the frame currently being walked. */
+    private EvalCtx evalCtx() {
+        EvalCtx ec = null;
+        var it = frames.descendingIterator(); // bottom (root) → top (current)
+        while (it.hasNext()) {
+            Frame f = it.next();
+            ec = new EvalCtx(f.graph(), ec, f.returnNode());
+        }
+        return ec;
+    }
+
+    private boolean evalBool(GraphNode node, int depth) {
+        return evalBool(evalCtx(), node, null, depth);
+    }
+
+    /**
+     * Boolean value read from {@code node} (via output {@code port} where it matters). Conditions and gates
+     * evaluate directly; a group's boolean output port reads the value wired into that pin inside; a boolean
+     * input pin reads the value wired into the group's port one level up.
+     */
+    private boolean evalBool(EvalCtx ec, @Nullable GraphNode node, @Nullable String port, int depth) {
+        if (depth > MAX_BOOL_DEPTH || node == null) return false;
+        return switch (node) {
+            case ConditionNode c -> c.condition().test(ctx);
+            case GateNode g -> {
+                List<Edge> inputs = ec.graph().incoming(g.id(), PortDef.INPUTS);
+                boolean[] values = new boolean[inputs.size()];
+                for (int i = 0; i < values.length; i++) {
+                    Edge e = inputs.get(i);
+                    values[i] = evalBool(ec, ec.graph().node(e.fromNode()), e.fromPort(), depth + 1);
+                }
+                yield values.length > 0 && g.mode().combine(values);
+            }
+            case GroupNode grp -> {
+                if (port == null || !(grp.graph().node(port) instanceof OutputPinNode pin) || pin.kind() != PortDef.Kind.BOOL) yield false;
+                List<Edge> in = grp.graph().incoming(pin.id(), PortDef.IN);
+                if (in.isEmpty()) yield false;
+                EvalCtx child = new EvalCtx(grp.graph(), ec, grp.id());
+                yield evalBool(child, grp.graph().node(in.get(0).fromNode()), in.get(0).fromPort(), depth + 1);
+            }
+            case InputPinNode pin -> {
+                if (pin.kind() != PortDef.Kind.BOOL || ec.parent() == null || ec.groupId() == null) yield false;
+                List<Edge> in = ec.parent().graph().incoming(ec.groupId(), pin.id());
+                if (in.isEmpty()) yield false;
+                yield evalBool(ec.parent(), ec.parent().graph().node(in.get(0).fromNode()), in.get(0).fromPort(), depth + 1);
+            }
+            default -> false;
+        };
+    }
+
+    private void present(DialogNode dialog) {
+        if (lineClaimed) return; // an earlier Split branch already owns what the player sees
+        lineClaimed = true;
+        DialogGraph graph = frames.peek().graph();
+        current = dialog;
+
+        // Options: edges out of the dialog's 'options' port, walked through condition / gate nodes,
+        // ordered by option.order then discovery order.
+        List<Offered> list = new ArrayList<>();
+        collectOptions(graph, dialog.id(), PortDef.OPTIONS, true, new HashSet<>(), list);
+        list.sort(Comparator.<Offered>comparingDouble(o -> o.node().pos().y()).thenComparingDouble(o -> o.node().pos().x()));
+        offered = List.copyOf(list);
+        canContinue = offered.stream().noneMatch(Offered::enabled);
+
+        List<DialogPayloads.OptionView> views = new ArrayList<>();
+        for (int i = 0; i < offered.size(); i++) {
+            views.add(new DialogPayloads.OptionView(i, Placeholders.apply(offered.get(i).node().text(), player, npc), offered.get(i).enabled()));
+        }
+        Component speaker = Placeholders.apply(dialog.speaker().orElseGet(() -> npc != null ? npc.getDisplayName() : Component.empty()), player, npc);
+        DialogPayloads.DialogView view = new DialogPayloads.DialogView(
+                speaker, Placeholders.apply(dialog.text(), player, npc), views, canContinue,
+                dialog.style().or(() -> defaultStyle), dialog.presentation(), dialog.autoContinue());
+        viewId++;
+        DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.Update(id, npc != null ? npc.getId() : -1, viewId, view));
+    }
+}

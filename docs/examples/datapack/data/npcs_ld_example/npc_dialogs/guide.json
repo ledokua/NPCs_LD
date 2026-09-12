@@ -1,0 +1,256 @@
+{
+  "title": "Guide",
+  "comment": "Example dialog. Shows the three presentations, a self-continuing line, Split running several actions at once, Merge collecting paths, and an idle loop hushed while you talk.",
+  "nodes": [
+    {
+      "id": "greet",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 0,
+        "y": 0
+      },
+      "presentation": "in_world",
+      "text": {
+        "text": "Need a hand? Walk with me \u2014 you don't have to stand still for this."
+      },
+      "comment": "in_world: the player keeps moving and answers by clicking the billboard."
+    },
+    {
+      "id": "opt_tour",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 320,
+        "y": -60
+      },
+      "text": {
+        "text": "Show me around."
+      }
+    },
+    {
+      "id": "opt_bye",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 320,
+        "y": 60
+      },
+      "text": {
+        "text": "Not now."
+      }
+    },
+    {
+      "id": "split_gifts",
+      "type": "npcs_ld:split",
+      "pos": {
+        "x": 620,
+        "y": -60
+      },
+      "exits": 3,
+      "comment": "Every wired exit runs, top to bottom. The last one shows the line; the others only run their actions."
+    },
+    {
+      "id": "act_gift",
+      "type": "npcs_ld:action",
+      "pos": {
+        "x": 940,
+        "y": -180
+      },
+      "actions": [
+        {
+          "title": "starter bread",
+          "action": {
+            "type": "npcs_ld:give_item",
+            "item": "minecraft:bread",
+            "count": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "act_flag",
+      "type": "npcs_ld:action",
+      "pos": {
+        "x": 940,
+        "y": -60
+      },
+      "actions": [
+        {
+          "title": "remember the tour",
+          "action": {
+            "type": "npcs_ld:flag",
+            "key": "guide_tour",
+            "value": "started"
+          }
+        }
+      ]
+    },
+    {
+      "id": "narrate",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 940,
+        "y": 80
+      },
+      "presentation": "screen",
+      "auto_continue": 60,
+      "text": {
+        "text": "Right then. Mind the step.",
+        "italic": true
+      },
+      "comment": "screen: holds the player still. No options, so auto_continue moves it on by itself after 60 ticks (3s) once the text has finished typing."
+    },
+    {
+      "id": "merge_end",
+      "type": "npcs_ld:merge",
+      "pos": {
+        "x": 1260,
+        "y": 40
+      },
+      "inputs": 2,
+      "comment": "Both endings arrive here, so the farewell is wired once instead of twice."
+    },
+    {
+      "id": "farewell",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1520,
+        "y": 40
+      },
+      "presentation": "screen",
+      "text": {
+        "text": "Off you go."
+      }
+    },
+    {
+      "id": "passive",
+      "type": "npcs_ld:passive_entry",
+      "pos": {
+        "x": 0,
+        "y": 420
+      },
+      "restart_delay": 200,
+      "comment": "The idle loop: the NPC walks this on its own, with no player."
+    },
+    {
+      "id": "bubble_idle",
+      "type": "npcs_ld:bubble",
+      "pos": {
+        "x": 620,
+        "y": 420
+      },
+      "range": 24,
+      "see_through": false,
+      "text": {
+        "text": "Lost? Ask me.",
+        "italic": true
+      },
+      "comment": "see_through is off, so a wall hides it like anything else."
+    },
+    {
+      "id": "wait_idle",
+      "type": "npcs_ld:wait",
+      "pos": {
+        "x": 940,
+        "y": 420
+      },
+      "ticks": 200
+    },
+    {
+      "id": "cond_talking",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 0,
+        "y": 600
+      },
+      "condition": {
+        "type": "npcs_ld:talking",
+        "scope": "this_npc"
+      }
+    },
+    {
+      "id": "gate_not",
+      "type": "npcs_ld:gate",
+      "pos": {
+        "x": 320,
+        "y": 600
+      },
+      "mode": "not",
+      "comment": "NOT: hush the idle line for whoever is already mid-conversation."
+    }
+  ],
+  "edges": [
+    {
+      "from": "greet",
+      "from_port": "options",
+      "to": "opt_tour"
+    },
+    {
+      "from": "greet",
+      "from_port": "options",
+      "to": "opt_bye"
+    },
+    {
+      "from": "opt_tour",
+      "from_port": "next",
+      "to": "split_gifts"
+    },
+    {
+      "from": "split_gifts",
+      "from_port": "out1",
+      "to": "act_gift"
+    },
+    {
+      "from": "split_gifts",
+      "from_port": "out2",
+      "to": "act_flag"
+    },
+    {
+      "from": "split_gifts",
+      "from_port": "out3",
+      "to": "narrate"
+    },
+    {
+      "from": "narrate",
+      "from_port": "next",
+      "to": "merge_end",
+      "to_port": "in1"
+    },
+    {
+      "from": "opt_bye",
+      "from_port": "next",
+      "to": "merge_end",
+      "to_port": "in2"
+    },
+    {
+      "from": "merge_end",
+      "from_port": "next",
+      "to": "farewell"
+    },
+    {
+      "from": "passive",
+      "from_port": "next",
+      "to": "bubble_idle"
+    },
+    {
+      "from": "bubble_idle",
+      "from_port": "next",
+      "to": "wait_idle"
+    },
+    {
+      "from": "cond_talking",
+      "from_port": "value",
+      "to": "gate_not",
+      "to_port": "inputs"
+    },
+    {
+      "from": "gate_not",
+      "from_port": "value",
+      "to": "bubble_idle",
+      "to_port": "visible"
+    }
+  ],
+  "entries": [
+    {
+      "target": "greet"
+    }
+  ]
+}

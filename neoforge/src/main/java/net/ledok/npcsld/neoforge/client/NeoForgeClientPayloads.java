@@ -1,0 +1,22 @@
+package net.ledok.npcsld.neoforge.client;
+
+import net.ledok.npcsld.client.ClientDialogState;
+import net.ledok.npcsld.client.editor.GraphEditorScreen;
+import net.ledok.npcsld.client.npc.NpcBubbles;
+import net.ledok.npcsld.network.DialogPayloads;
+import net.ledok.npcsld.network.EditorPayloads;
+
+/** Client-bound payload handlers; only ever loaded on the physical client (see {@code NpcsLdNeoForge}). */
+public final class NeoForgeClientPayloads {
+    private NeoForgeClientPayloads() {}
+
+    public static void update(DialogPayloads.Update p) { ClientDialogState.handleUpdate(p); }
+    public static void close(DialogPayloads.Close p) { ClientDialogState.handleClose(p); }
+    public static void bubble(DialogPayloads.NpcBubble p) { NpcBubbles.show(p); }
+    public static void open(EditorPayloads.Open p) { GraphEditorScreen.open(p); }
+    public static void saveResult(EditorPayloads.SaveResult p) { GraphEditorScreen.onSaveResult(p); }
+    public static void dialogList(EditorPayloads.DialogList p) { GraphEditorScreen.onDialogList(p); }
+    public static void closeScreen(DialogPayloads.CloseScreen p) { ClientDialogState.handleCloseScreen(); }
+    public static void watchCondition(DialogPayloads.WatchCondition p) { net.ledok.npcsld.client.watch.ClientWatches.handle(p); }
+    public static void waitProgress(DialogPayloads.WaitProgress p) { ClientDialogState.handleWaitProgress(p); }
+}

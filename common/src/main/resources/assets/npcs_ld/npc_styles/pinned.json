@@ -1,0 +1,32 @@
+{
+  "panel": {
+    "texture": "minecraft:textures/gui/sprites/widget/button.png",
+    "texture_width": 200,
+    "texture_height": 20,
+    "insets": 3,
+    "tint": "#E0FFFFFF"
+  },
+  "width": 180,
+  "padding": 8,
+  "min_height": 30,
+  "name": {
+    "color": "#FFD166",
+    "shadow": true,
+    "scale": 0.9
+  },
+  "text": {
+    "color": "#F0F0F0",
+    "scale": 0.9,
+    "chars_per_tick": 3
+  },
+  "animation": {
+    "open": "slide_up",
+    "duration_ticks": 4
+  },
+  "placement": {
+    "mode": "pinned",
+    "screen_anchor": "center_right",
+    "offset_x": -8,
+    "offset_y": 0
+  }
+}

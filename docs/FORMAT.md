@@ -1,0 +1,550 @@
+# NPCs_LD — hand-authoring reference
+
+Generated from the codecs and commands in `common/` and `fabric/` (not from the README), Sept 2026, and
+updated for the 12 Sep 2026 fix pass (`docs/ISSUES-2026-09-12.md`, section A). Keep it in sync with the
+code: when a codec field, default or validation changes, change it here too.
+
+Three parts: dialog graph format, condition/action types, NPC presets & commands.
+
+# Part 1 — Dialog graph JSON
+
+Condition and action payloads are in Part 2; only their wrapper keys are shown here.
+
+## 1. Where files live and what id they get
+
+`DialogManager` loads from three sources, later overriding earlier ids:
+
+| Source | Path | Resulting id |
+|---|---|---|
+| datapack / mod jar | `data/<ns>/npc_dialogs/<name>.json` | `<ns>:<name>` |
+| server config | `config/npcs_ld/dialogs/**/<name>.json` | `config:<sub/name>` |
+| world | `<world>/data/npcs_ld/dialogs/**/<name>.json` | `world:<sub/name>` |
+
+- Config/world folders are scanned recursively; the relative path (minus `.json`) is lower-cased to build the id. A name that is not a valid `ResourceLocation` path is skipped with a warning.
+- Config/world files are parsed **leniently** (comments, trailing commas, unquoted keys allowed). Datapack files go through vanilla JSON loading (strict).
+- The id is *not* stored inside the file; there is no `id` or version field at the top level. The file name is the id. An NPC references it by that id (`NpcData` has `"dialog": "<ns>:<name>"`).
+- There is no schema-version field. Backwards compatibility is handled per-field (legacy `condition` on `wait_for`, legacy pin-less groups, type aliases via `TypeRegistry`).
+- Parse: `DialogGraph.CODEC.parse(RegistryOps(JsonOps), json)`. A codec failure (including a **duplicate node id**) logs `Failed to parse dialog <id>: ...` and the file is dropped. After a successful parse `GraphValidator.validate` runs; problems are logged (ERROR/WARNING) but **the graph still loads** so it can be opened and fixed in-game. **The editor refuses to save a graph with ERRORs** (client pre-check plus `EditorServer.save` / `saveNpcPreset`, reply `not saved: N error(s), first: …`). `/npcs_ld dialogs validate` returns failure (0) when errors exist.
+- Reload: `/reload` re-reads datapacks and rescans both local folders; `/npcs_ld dialogs reload` rescans only the folders (and the server lang overrides).
+- The editor writes files with pretty-printed Gson (`disableHtmlEscaping`), field order as listed in the codecs below.
+
+## 2. Top-level file (`DialogGraph`)
+
+```jsonc
+{
+  "title":   "string",           // optional (no default; absent when unset)
+  "comment": "string",           // optional author note
+  "nodes":   [ <node>, ... ],    // REQUIRED (may not be empty -> validator ERROR "graph has no nodes")
+  "edges":   [ <edge>, ... ],    // optional, default []
+  "entries": [ <entry>, ... ]    // optional, default []  (root graph must have >=1 -> else ERROR)
+}
+```
+
+- Node ids must be unique within a graph level: a duplicate is a codec error (`duplicate node id 'x'`).
+- Entries are de-duplicated by `target` (first occurrence kept, authoring order preserved).
+- The same JSON shape is used for a group's nested `"graph"` (see `group` node).
+
+### Edge
+
+```jsonc
+{ "from": "nodeId", "from_port": "next", "to": "nodeId", "to_port": "in", "points": [ {"x":0,"y":0} ] }
+```
+
+| key | type | required | default |
+|---|---|---|---|
+| `from` | string node id | yes | — |
+| `from_port` | string output port name | no | `"next"` |
+| `to` | string node id | yes | — |
+| `to_port` | string input port name | no | `"in"` |
+| `points` | list of `{"x": float, "y": float}` | no | `[]` (editor reroute waypoints only) |
+
+Two edges with identical `from/from_port/to/to_port` are the same connection; a hand-written file with an exact duplicate keeps both and the validator then reports "output 'X' has more than one edge" if the port is single.
+
+### Entry
+
+```jsonc
+{ "target": "nodeId", "comment": "optional string" }
+```
+
+`target` required. There is no condition/priority on the entry itself: point the entry at `condition`/`gate` nodes; the runtime follows every entry wire, forks through `true`/`false` branches, collects the non-condition nodes reached, and picks the one with the highest `dialog.priority` (non-dialog nodes count 0; ties keep entry order). Entry edges always land on the standard `in` port (group: its topmost flow input pin; merge: `in1..`).
+
+### Node position
+
+```jsonc
+"pos": { "x": 0.0, "y": 0.0 }      // both floats REQUIRED if "pos" is present; "pos" itself optional, default {0,0}
+```
+
+`pos` matters beyond layout: **option order** (top→bottom by `y`, then `x`) and **group port order** (pins sorted by `y`, then `x`).
+
+### Common node keys (every node type)
+
+| key | type | required | default |
+|---|---|---|---|
+| `type` | `ResourceLocation` string, e.g. `"npcs_ld:dialog"` | yes | — (namespace required — a bare `"dialog"` resolves to `minecraft:dialog` and fails with `Unknown node type`) |
+| `id` | string, unique in its graph level | yes | — |
+| `pos` | `{x,y}` | no | `{0,0}` |
+| `comment` | string | no | absent |
+
+## 3. Annotated minimal example
+
+```jsonc
+{
+  "title": "Minimal",
+  "nodes": [
+    { "type": "npcs_ld:dialog", "id": "hello", "pos": {"x":0,"y":0},
+      "text": "Hi, {player}!" },                                  // text = Component: plain string OK
+    { "type": "npcs_ld:option", "id": "o_yes", "pos": {"x":260,"y":-60}, "text": "Yes" },
+    { "type": "npcs_ld:option", "id": "o_no",  "pos": {"x":260,"y":60},  "text": "No" },   // shown below o_yes (larger y)
+    { "type": "npcs_ld:condition", "id": "c_rich", "pos": {"x":260,"y":140},
+      "condition": { "type": "npcs_ld:item", "item": "minecraft:emerald", "count": 2 } },
+    { "type": "npcs_ld:option", "id": "o_buy", "pos": {"x":470,"y":140}, "text": "Buy", "lock_mode": "disable" },
+    { "type": "npcs_ld:action", "id": "a_give", "pos": {"x":520,"y":-60},
+      "actions": [ { "type": "npcs_ld:give_item", "item": "minecraft:bread", "count": 1 } ] },
+    { "type": "npcs_ld:dialog", "id": "bye", "pos": {"x":780,"y":0}, "text": "Bye." }
+  ],
+  "edges": [
+    { "from": "hello", "from_port": "options", "to": "o_yes" },      // to_port defaults to "in"
+    { "from": "hello", "from_port": "options", "to": "o_no" },
+    { "from": "hello", "from_port": "options", "to": "c_rich" },     // gate an option through a condition
+    { "from": "c_rich", "from_port": "true", "to": "o_buy" },        // false branch unwired -> option hidden/disabled
+    { "from": "o_yes", "to": "a_give" },                             // from_port defaults to "next"
+    { "from": "a_give", "to": "bye" },
+    { "from": "o_no", "to": "bye" }
+  ],
+  "entries": [ { "target": "hello" } ]
+}
+```
+
+Unwired flow ports end the conversation (or, in an idle loop, restart at the passive entry).
+
+## 4. Port model
+
+Two port kinds: `FLOW` (conversation flow) and `BOOL` (boolean value). An edge may only join ports of the same kind. Multiplicity:
+
+- `flowIn(name)` – multi (many wires may arrive).
+- `flowOut(name)` – single (one wire) → validator ERROR "output 'X' has more than one edge".
+- `flowOutMulti(name)` – multi (`options` on dialog, `out` on input pin).
+- `boolOut(name)` – multi (`value` can feed several consumers).
+- `boolIn(name, multi)` – `inputs` on gate and `visible` on bubble are multi; a bool output-pin `in` and a bool group input port are single.
+
+Standard names: `in`, `out`, `next`, `options`, `true`, `false`, `value`, `inputs`, `success`, `timeout`, plus `visible` (bubble), `out1..outN` (random/split), `in1..inN` (merge), and pin ids (group).
+
+## 5. Node types (namespace `npcs_ld`)
+
+### `npcs_ld:dialog` — an NPC line
+
+| key | type | required | default |
+|---|---|---|---|
+| `text` | Component (string or text-component JSON) | yes | — |
+| `speaker` | Component | no | NPC display name |
+| `style` | ResourceLocation string (style id, e.g. `"npcs_ld:holo"`) | no | NPC default style |
+| `presentation` | `"screen"` \| `"world_anchored"` \| `"in_world"` \| `"pinned"` | no | style's placement mode |
+| `priority` | int | no | `0` |
+| `auto_continue` | int 0..72000 | no | `0` (= never) |
+
+Ports: in `in` (flow, multi); out `options` (flow, multi), `next` (flow, single).
+- `presentation` is validated by the codec (`DialogNode.PRESENTATIONS`); any other string fails to parse.
+- `style` references a style loaded from `assets/<ns>/npc_styles/*.json` or client `config/npcs_ld/styles/**`; unknown ids log a warning and fall back to the default style.
+- `text`/`speaker` accept `{player}`, `{t:lang.key}` placeholders and text-component objects.
+- `auto_continue` counts from when the text finished typing, only when no enabled option exists.
+
+### `npcs_ld:option` — a player choice
+
+| key | type | required | default |
+|---|---|---|---|
+| `text` | Component | yes | — |
+| `lock_mode` | `"hide"` \| `"disable"` | no | `"hide"` |
+
+Ports: in `in` (flow, multi); out `next` (flow, single).
+Must be reached from a dialog's `options` port, directly or via `condition`/`gate` `true`/`false` branches (possibly through group pins). Options are offered sorted by `pos.y` then `pos.x`. If the branch to the option fails it is hidden (`hide`) or shown greyed out (`disable`).
+
+### `npcs_ld:condition`
+
+| key | type | required |
+|---|---|---|
+| `condition` | condition object `{ "type": "npcs_ld:<cond>", ... }` | yes |
+
+Ports: in `in` (flow, multi); out `true` (flow, single), `false` (flow, single), `value` (bool, multi).
+
+### `npcs_ld:action`
+
+| key | type | required |
+|---|---|---|
+| `actions` | list of entries | yes |
+
+Each entry is **either** a bare action object `{ "type": "npcs_ld:<action>", ... }` **or** a titled wrapper `{ "title": "string", "action": { "type": ..., ... } }`. An entry without a title is always written back bare. Actions run in list order, then flow leaves via `next`.
+Ports: in `in`; out `next` (single).
+
+### `npcs_ld:gate`
+
+| key | type | required |
+|---|---|---|
+| `mode` | `"and"` \| `"or"` \| `"xor"` \| `"not"` | yes |
+
+Ports: in `in` (flow, multi), `inputs` (bool, multi); out `true`, `false` (flow, single each), `value` (bool, multi).
+`not` = true when no input is true. Wire condition/gate `value` → gate `inputs`.
+
+### `npcs_ld:wait`
+
+| key | type | required | default |
+|---|---|---|---|
+| `ticks` | int 1..72000 | no | `20` |
+
+Ports: in `in`; out `next` (single).
+
+### `npcs_ld:wait_for`
+
+| key | type | required | default |
+|---|---|---|---|
+| `conditions` | list of condition objects | no | `[]` |
+| `condition` | single condition object (legacy) | no | — |
+| `mode` | `"all"` \| `"any"` | no | `"all"` |
+| `timeout_ticks` | int 0..72000 | no | `1200` (0 = wait forever) |
+| `abandon_radius` | double 0..1024 | no | `64.0` (0 = off) |
+| `show_progress` | bool | no | `false` |
+| `progress_label` | string | no | `""` |
+
+Ports: in `in`; out `success` (single), `timeout` (single).
+`condition` (singular) is read only when `conditions` is empty/absent; the editor always writes `conditions`. Writing both = `conditions` wins. Only one client-reported condition (`key` / `screen_open`) per wait_for is allowed — a second one is a validator ERROR.
+
+### `npcs_ld:random`
+
+| key | type | required | default |
+|---|---|---|---|
+| `weights` | list of doubles | no | `[1.0, 1.0]` |
+
+Ports: in `in`; out `out1`..`outN` where N = `weights.length`, plus a spare `out(N+1)` that the editor uses to grow. Each `outK` single. Only wired outputs participate; weight of `outK` = `weights[K-1]`. Wiring past `weights` gives that output weight 1 and a validator WARNING — set `weights` to match the number of wired outputs.
+
+### `npcs_ld:split`
+
+| key | type | required | default |
+|---|---|---|---|
+| `exits` | int 1..32 | no | `2` |
+
+Ports: in `in`; out `out1`..`out<exits>` plus spare `out<exits+1>` (all single). Every wired exit runs in port order; only the first exit that shows a line or starts a wait "claims" the screen.
+
+### `npcs_ld:merge`
+
+| key | type | required | default |
+|---|---|---|---|
+| `inputs` | int 1..32 | no | `2` |
+
+Ports: in `in1`..`in<inputs>` plus spare `in<inputs+1>` (flow, multi each); out `next` (single). There is **no** port named `in` — edges into a merge must set `"to_port": "in1"` etc. Entry edges may target a merge.
+
+### `npcs_ld:note`
+
+| key | type | required | default |
+|---|---|---|---|
+| `text` | string (plain, not Component) | no | `""` |
+
+No ports; never executed; exempt from the unreachable warning.
+
+### `npcs_ld:passive_entry`
+
+| key | type | required | default |
+|---|---|---|---|
+| `restart_delay` | int 1..72000 | no | `100` |
+
+Ports: out `next` (single) only. Starts the NPC's idle loop (no player). Top-level graph only; one per graph is honoured. It is not listed in `entries`.
+
+### `npcs_ld:bubble`
+
+| key | type | required | default |
+|---|---|---|---|
+| `text` | Component | yes | — |
+| `duration` | int 0..6000 | no | `0` (derive from text length, 60..200 ticks) |
+| `range` | float 1..128 | no | `32.0` |
+| `style` | ResourceLocation string | no | NPC's dialog style |
+| `see_through` | bool | no | `false` |
+
+Ports: in `in` (flow, multi), `visible` (bool, multi); out `next` (single). `visible` is evaluated per nearby player; wire a condition/gate `value` into it.
+
+### `npcs_ld:group`
+
+| key | type | required | default |
+|---|---|---|---|
+| `title` | string | no | `"Group"` |
+| `graph` | nested DialogGraph object | yes | — |
+
+Ports are **derived from pin nodes inside `graph`**: each `npcs_ld:input` pin becomes an input port named after the pin's `id`; each `npcs_ld:output` pin an output port; ordered by pin `pos.y` then `pos.x`. Flow pins → flow ports (input multi, output single); bool pins → bool ports (input single, output multi).
+- An entry edge or a port-less arrival enters through the **topmost flow input pin**.
+- Nested `graph.entries` should be empty; the sub-graph's starts are its input pins. Groups nest (depth 16).
+- Legacy migration: a `graph` with no pins gets an input pin `in` (wired to each old `entries` target) and an output pin `next` (wired from every non-option node whose `next` was unwired). Ids `in_2`/`next_2` are used if taken.
+
+### `npcs_ld:input` / `npcs_ld:output` — group pins
+
+| key | type | required | default |
+|---|---|---|---|
+| `kind` | `"flow"` \| `"bool"` | no | `"flow"` |
+
+Input pin: out `out` (flow multi, or bool multi). Output pin: in `in` (flow multi, or bool **single**). Only meaningful inside a `group.graph` (WARNING at root).
+
+## 6. Wiring cheat-sheet
+
+| Intent | Edge |
+|---|---|
+| plain flow | `{"from":"a","to":"b"}` (= `a.next → b.in`) |
+| offer an option | `{"from":"dlg","from_port":"options","to":"opt"}` |
+| gate an option | `dlg.options → cond.in`, then `cond.true → opt.in` |
+| branch on a condition | `cond.true → x`, `cond.false → y` |
+| feed a gate | `{"from":"cond","from_port":"value","to":"gate","to_port":"inputs"}` |
+| per-player bubble visibility | `{"from":"gate","from_port":"value","to":"bubble","to_port":"visible"}` |
+| wait_for outcomes | `wf.success → ...`, `wf.timeout → ...` |
+| random/split exits | `from_port: "out1"`, `"out2"`, ... |
+| merge inputs | `to_port: "in1"`, `"in2"`, ... ; `merge.next → ...` |
+| into/out of a group | port name = pin id inside the group |
+| entry filtered by state | `"entries":[{"target":"cond"}]`, then `cond.true/false → dialog nodes` |
+
+Text fields (`text`, `speaker` on dialog; `text` on option/bubble) are Minecraft `Component`s: a bare JSON string is accepted; objects like `{"text":"..","color":"gold"}` also work. `note.text`, `wait_for.progress_label`, `group.title`, `title`, `comment` are plain strings.
+
+Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase constant names (`Codecs.lowercaseEnum`).
+
+## 7. Validator rules
+
+**ERROR** (logged; graph still loads; blocks saving from the editor; `dialogs validate` fails):
+
+- graph (or a group's `graph`) has no nodes
+- root graph has no `entries`
+- entry `target` is not a node id
+- entry targets a node that cannot be started at: `option`, `input`, `output`, `note`, or any node without a flow input named `in` — except `group` and `merge`
+- edge `from`/`to` references an unknown node; `from_port`/`to_port` is not a port of that node
+- port kind mismatch (FLOW vs BOOL)
+- an `option` reached from anything other than a dialog's `options` port or a condition/gate branch
+- a dialog's `options` port wired to anything other than `option`/`condition`/`gate` (or a group/pin leading to those)
+- more than one edge on a single output or single input
+- an action needs a permission level above what can be granted
+- a wait_for with more than one client-reported condition (key / screen)
+
+**WARNING** (never blocks):
+
+- option with nothing on `in` / option whose `next` is unwired
+- `auto_continue > 0` on a dialog that has `options` wired or whose `next` is unwired
+- wait_for: `success` unwired; `timeout_ticks > 0` with `timeout` unwired; no conditions
+- condition node holding a client-reported or wait-only condition (always false outside wait_for) — includes `talked_again`
+- pinned lines: `options` wired; or `auto_continue` 0 and `next` leads directly to another `dialog`
+- random output wired past its `weights`
+- split with no exits wired; split with >1 exits leading straight to a `dialog`
+- merge with nothing wired in; merge `next` unwired
+- gate with no `inputs`
+- passive_entry inside a group; passive_entry `next` unwired; more than one passive_entry
+- input/output pins at root level; group with no pins
+- node unreachable via flow edges from any entry / passive_entry (root) or flow input pin (group). Exempt: notes, nodes whose outgoing edges carry booleans, bool pins.
+
+Not checked anywhere: unknown `style` ids (client warning at display time only).
+
+## 8. Presentation and style
+
+The per-node `"presentation"` maps to the client's `DialogStyle.PlacementMode`:
+
+| value | behaviour |
+|---|---|
+| `"screen"` | fixed HUD panel, captures input (blocking) |
+| `"world_anchored"` | panel follows the NPC on screen, blocking; downgraded to `screen` when there is no NPC |
+| `"in_world"` | billboard above the NPC, player keeps walking, answered by clicking the bubble |
+| `"pinned"` | HUD overlay, never captures input; advance only via `auto_continue` or a `wait_for` |
+
+It overrides only `placement.mode` of the resolved style. Resolution order: node `style` → NPC default style → `DialogStyle.DEFAULT_ID` → built-in fallback. Style files are client resources (`assets/<ns>/npc_styles/<name>.json`), with top-level keys `panel` (required), `name`, `text`, `options`, `animation`, `decorations`, `placement`, `bubble`, `progress`.
+
+# Part 2 — Conditions & actions
+
+Every key string is quoted exactly as the codec declares it.
+
+## 0. General rules
+
+**Type dispatch.** `"type"` is decoded with `ResourceLocation.CODEC`; a bare path like `"flag"` becomes `minecraft:flag` and fails with *Unknown condition type*. **Always write the full id.**
+
+**Where they go.** `condition` node: `"condition": {...}`. `wait_for`: `"conditions": [...]` (+ `mode`, `timeout_ticks`, `abandon_radius`, `show_progress`, `progress_label`; legacy single `"condition"` still loads). `action` node: `"actions": [...]`, each entry bare or `{"title": "...", "action": {...}}`.
+
+**Enums** use `Codecs.lowercaseEnum`. Unknown values are a decode error.
+
+**Items / blocks / entities.** A plain string `"minecraft:emerald"` (must exist in the registry) or `"#minecraft:planks"` for a tag (not validated at load). `give_item.item` and `trinkets:give.item` are `holderByNameCodec` — **no `#tag` allowed** there.
+
+**`data` (data components).** Vanilla `DataComponentPatch.CODEC`: `{"minecraft:custom_data": {"quest": "bram"}}`; a `!`-prefixed key means "component removed". Where `match_data` exists, the stack's *whole* component patch must equal `data`.
+
+**Flags.** Per-player `Map<String,String>` in `world/data/npcs_ld/flags.dat`. Values are **always strings**. Numeric ops parse with `Double.parseDouble` (unparseable / unset → 0). `flag` action default value is the string `"true"`.
+
+**Counting conditions** (`CountingCondition`): inside a wait_for the count is snapshotted when the wait arms and passes once `count - baseline >= amount`. Polled every 5 ticks. Outside a wait_for `test()` compares the lifetime total. `show_progress` renders `current / target` for the first counting condition still short.
+
+**Wait-For-only** (`WaitOnlyCondition`): event-fed in-memory counters; `test()` is `false` outside a wait_for (validator warns). Dialog sessions are in-memory, so a wait never spans a server restart.
+
+**Client-reported** (`ClientCondition`): `key`, `screen_open`. Shipped to the client inside a wait_for; only one per wait_for (validator ERROR otherwise). Elsewhere always false.
+
+**Placeholders** (server-side; dialog text, `message.text`, `run_command.command`, `progress_label`): `{player}`, `{player_uuid}`, `{npc}`, `{npc_uuid}`, `{x}` `{y}` `{z}`, `{t:some.lang.key}`. Client-side, in dialog text: `{key:key.inventory}`.
+
+**`{t:...}` lookup order**: `config/npcs_ld/lang/<locale>.json` (wins; reloaded by `/npcs_ld dialogs reload`), then datapack `data/<any_ns>/npc_lang/<locale>.json`; fallback locale `en_us`.
+
+## 1. Vanilla conditions (`npcs_ld:*`)
+
+- `player_health` — `{"min": 0.0, "max": 100.0}` health as % of max, inclusive.
+- `advancement` — `{"advancement": "minecraft:story/mine_diamond"}` (required).
+- `flag` — `{"key": "bram_quest", "value": "started", "op": "equals"}`. `op`: `is_set`, `equals`, `not_equals`, `greater`, `greater_eq`, `less`, `less_eq`; default `equals` if `value` given else `is_set`. `not_equals` is true when the flag is unset.
+- `item` — `{"item": "minecraft:carrot", "count": 8, "match_data": false, "data": {}}`; `item` id/`#tag` required, `count` ≥1 default 1.
+- `permission` — `{"level": 2}` (0–4, required).
+- `time` — `{"from": 13000, "to": 23000}`; ints 0–23999, defaults 0 / 12000; `from > to` wraps midnight.
+- `weather` — `{"weather": "rain"}`: `clear` (= not raining), `rain` (raining; **thunder counts**), `thunder`. Default `rain`.
+- `biome` — `{"biome": "#minecraft:is_forest"}` id or `#tag` (not validated; bad id → false).
+- `dimension` — `{"dimension": "minecraft:the_nether"}` exact match.
+- `xp_level` — `{"min": 5, "max": 30}`; defaults 0 / MAX.
+- `scoreboard` — `{"objective": "kills", "min": 0, "max": 2147483647}`; `objective` required; `min` default 0, `max` default MAX. Missing score → 0; missing objective → false.
+- `equipment` — `{"slot": "head", "item": "#minecraft:freeze_immune_wearables"}`; `slot` one of `mainhand offhand head chest legs feet` (default `mainhand`; unknown or `body` → codec error); `item` id/`#tag` required.
+- `talking` — `{"scope": "this_npc"}` or `any_npc`; true while the player has a conversation open.
+- `attribute` — `{"attribute": "minecraft:generic.max_health", "min": 20.0, "max": 1.7976931348623157E308}`.
+- `menu_open` — `{"menu": "minecraft:crafting"}` (`MenuType` id; omit = any container menu). Server-side only.
+- `using_item` — `{"item": "minecraft:bow", "min_ticks": 20}`; `item` optional; `min_ticks` 1–72000 default 1.
+- `talked_again` — no fields; wait-for-only (`WaitOnlyCondition`): true once the player re-clicked the NPC while parked.
+- `npc_distance` — `{"min": 0.0, "max": 8.0}` blocks to the NPC (or the conversation anchor).
+- `key` — **client-reported** `{"key": "key.inventory", "held_ticks": 1}`; a key-mapping name; `held_ticks` 1–72000 default 1.
+- `screen_open` — **client-reported** `{"screen": "inventory"}`; default `""` = any screen. Aliases: `inventory`, `ftbquests:book`, `puffish_skills:screen`; otherwise class full/simple name.
+- `block_broken` — **counting** `{"block": "#minecraft:logs", "amount": 5}` (vanilla *blocks mined* stat).
+- `entity_killed` — **counting** `{"entity": "#minecraft:skeletons", "amount": 3}`.
+- `item_used` — **counting** `{"item": "minecraft:ender_eye", "amount": 1}`.
+- `damage_dealt` — **counting, wait-for-only** `{"entity": "minecraft:zombie", "hp": 20}`; `entity` optional; `hp` 1–100000000 required (after armor; tallied in tenths).
+
+## 2. Vanilla actions (`npcs_ld:*`)
+
+- `run_command` — `{"command": "give {player} minecraft:apple", "run_as": "npc", "permission_level": 2}`; no leading `/`; `run_as`: `npc` (default), `player`, `server`; level 0–4 default 2.
+- `give_item` — `{"item": "minecraft:golden_carrot", "count": 3, "data": {}, "power_level": 0}`; item id only (no tags); `count` 1–6400; `power_level` only with Dungeon Difficulty.
+- `close_dialog` — no fields.
+- `open_dialog` — `{"dialog": "npcs_ld:example_farmer"}` switches to another graph.
+- `play_sound` — `{"sound": "minecraft:entity.villager.yes", "volume": 1.0, "pitch": 1.0, "at": "npc", "hearers": "everyone"}`.
+- `set_pose` — `{"pose": "sitting", "data": {...NpcPose...}}`; `pose`: `standing`, `sitting`, `custom` keep current rotations; **any other string** = a saved pose name and applies `data` wholesale.
+- `teleport` — `{"target": "player", "x": 100.5, "y": 64.0, "z": -20.5}`; same dimension only.
+- `xp` — `{"amount": 5, "unit": "levels"}`; `unit`: `points` (default) | `levels`; negative takes.
+- `clear_item` (alias `take_item`) — `{"item": "minecraft:carrot", "count": 8, "match_data": false, "data": {}, "to": "destroy"}`; `to`: `destroy` | `drop`.
+- `message` — `{"text": "Well done, {player}!", "display": "actionbar"}`; `display`: `chat` (default) | `actionbar` | `title`.
+- `advancement` — `{"advancement": "minecraft:story/root", "revoke": false}`.
+- `flag` — `{"op": "set", "key": "bram_quest", "value": "started"}`; `op`: `set` (default), `add`, `subtract`, `clear`; `value` default `"true"`.
+- `close_screen` — closes the player's current client screen, never the dialog.
+- `heal` — `{"mode": "heal", "percent": 50.0, "of": "max_hp"}`; `mode`: `heal` | `damage`; `of`: `max_hp` | `current_hp`.
+
+## 3. Compat (registered only when the mod is present)
+
+- **BusyLib** `busylib:busy` — `{"busy": true, "reason": "duels_ld:duel"}`.
+- **Dungeon Difficulty** — no types; enables `give_item.power_level`.
+- **FTB Quests** — conditions `ftbquests:quest` / `task` (`{"quest"|"task": "<hex>", "state": "completed"|"started"|"available"}`), `reward_claimed` (`{"scope": "reward"|"quest", "code": "<hex>"}`); actions `complete` / `reset` (`{"target": "quest"|"task", "code"}`), `claim_reward` (`{"code"}`), `open_book` (`{"quest": ""}`). Also FTB task type `npcs_ld:talk_to_npc`.
+- **Open Parties & Claims** — conditions `openpartiesandclaims:in_claim` (`whose`: `any`, `own`, `party`, `ally`, `server`, `wilderness`), `claim_count` (**counting**, `amount`, `forceload`), `chunks_claimed` (**counting, wait-for-only**, `amount`); actions `bonus_claims` (`claims`, `forceloads` deltas), `unclaim_all` (`dimension`, `""` = all).
+- **Pufferfish Skills** — conditions `puffish_skills:skill` (`category`, `skill`, `unlocked` default true), `category` (`category`), `points` (`category`, `kind`: `left`|`total`|`spent`|`level`|`xp`, `min` default 0, `max` default MAX); actions `set_skill` (`category`, `skill`, `unlock`), `give` (`category`, `unit`: `points`|`xp`|`percent_of_level`, `amount` double), `category` (`category` optional, `op`: `unlock`|`lock`|`reset_skills`|`open_screen`).
+- **Spell Engine** — conditions `spell_engine:has_spell` (`spells`, `where`: `any`|`held`|`spell_book`, `match`: `any`|`all`|`at_least`, `required`), `spell_count` (**counting**, `where`, `amount`), `cast_spell` (**counting, wait-for-only**, `spells`, `amount`); action `set_spell` (`spells`, `where` default `spell_book`, `add` default true).
+- **Waystones** — conditions `waystones:activated` (`name`, `""` = any), `activated_count` (**counting**, `amount`), `teleported` (**counting, wait-for-only**, `name`, `amount`); actions `activate` (`name`, `activate` default true), `warp` (`name`, `free` default true).
+- **Economy_LD** (Fabric only) — condition `economy_ld:balance` `{"min": 0, "max": 9223372036854775807}`: longs, `min` default 0, `max` default `Long.MAX_VALUE` (unbounded when omitted; `"max": 0` means "at most 0"); unknown/uncached balance → false. `bought` (**counting, wait-for-only**, `item` optional, `amount`). Action `economy_ld:balance` `{"op": "give"|"take"|"set", "amount": 100}` (`take` with insufficient funds does nothing).
+- **Trinkets** (Fabric only) — slot spec `"hand/ring"`, `"ring"`, `"hand"`, `""` = everything. Condition `trinkets:equipped` (`slot`, `item` optional, `count`, `match_data`, `data`); actions `give` (`item` id only, `slot`, `count` 1–99, `data`), `clear` (`slot`, `item` optional, `to`: `destroy`|`inventory`|`drop`), `modify_slots` (`slot` required, `key` default `"dialog"`, `amount` -100..100 default 1).
+
+## 4. Summary
+
+**Counting (progress-capable):** `npcs_ld:block_broken`, `entity_killed`, `item_used`, `damage_dealt`*, `openpartiesandclaims:claim_count`, `chunks_claimed`*, `spell_engine:spell_count`, `cast_spell`*, `waystones:activated_count`, `teleported`*, `economy_ld:bought`*.
+**Wait-For-only** (`*` above, plus `npcs_ld:talked_again`).
+**Client-reported:** `npcs_ld:key`, `npcs_ld:screen_open`.
+
+## 5. Gotchas
+
+1. Bare type ids (`"flag"`) do **not** work — use `npcs_ld:flag`.
+2. `flag` values are strings; `"value": 5` (a JSON number) is a decode error — write `"5"`. `not_equals` is true for an unset flag.
+3. `give_item.item` / `trinkets:give.item` reject `#tags`; every other item field accepts them.
+4. `match_data` compares the *entire* component patch for equality — a damaged/enchanted stack won't match.
+5. `weather: "clear"` is `!isRaining()`; `"rain"` is also true during thunder ("rain but not thunder" cannot be expressed).
+6. `set_pose.pose` values other than `standing|sitting|custom` are treated as a saved-pose name and apply `data` wholesale.
+7. `damage_dealt.hp` is whole HP in JSON; internal tally is tenths.
+8. `message.text` accepts a plain string or a full JSON text component; `run_command.command` and `progress_label` are plain strings.
+9. A wait containing any counting or client condition always arms (never pre-passes).
+
+# Part 3 — NPC presets, NpcData, poses, commands
+
+All formats are Mojang Codecs → plain JSON; unknown keys are ignored on read and dropped on write.
+
+## 1. Preset file (`NpcPreset`)
+
+```json
+{
+  "comment": "free text, optional",
+  "npc": { ...NpcData... },
+  "dialogs": { "world:bram": { ...DialogGraph... } }
+}
+```
+
+| Key | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `npc` | NpcData object | **yes** | – | Every sub-key optional; `"npc": {}` is a valid default NPC. |
+| `dialogs` | map `ResourceLocation → DialogGraph` | no | `{}` | Keys are full dialog ids. |
+| `comment` | string | no | absent | Ignored by the game. In-game writers author none, but `NpcPresets.save` keeps the existing file's comment when re-exporting over it. |
+
+### Sources and names
+
+| # | Location | Preset name | Notes |
+|---|---|---|---|
+| 1 | datapack / mod jar: `data/<ns>/npc_presets/**/*.json` | `<ns>:sub/name` | read-only, reloaded by `/reload` |
+| 2 | instance: `config/npcs_ld/presets/**/*.json` | `sub/name` | |
+| 3 | world: `<world>/data/npcs_ld/presets/**/*.json` | `sub/name` | overrides config |
+
+Resolution: a **local** file with that exact name wins; otherwise the name is parsed as a ResourceLocation and looked up among datapack presets. Local files are read leniently. Saved file names are sanitised: lowercase, any char not in `[a-z0-9_./-]` → `_`. Because the commands take a `ResourceLocation` argument, local names typed in commands must be lowercase `[a-z0-9/._-]`.
+
+### Embedding and spawn
+
+- **Export** (`/npcs_ld npc export`): takes the live NPC's `NpcData`, inlines its `dialog` graph and, transitively, every graph referenced by an `open_dialog` action (groups included). Only *loaded* graphs are inlined.
+- **Editor ≡ → NPC preset…**: same, using the graph currently in the editor, sets `npc.dialog` to that id, always writes to the **world** folder. Refused when the graph has validator errors.
+- **Spawn** (`NpcPresets.resolveForSpawn`): `world:`/`config:` dialogs are written to their folder; any other namespace is **redirected to `world:<path>`**. Both the NPC's `dialog` pointer **and every `open_dialog` target inside the bundled graphs** are rewritten with the same map, so a chain spawned from a datapack keeps working after the datapack is removed.
+- Presets with `"dialogs": {}` just point at an existing dialog id.
+
+### Not in a preset
+
+Equipment items (vanilla `ArmorItems`/`HandItems` NBT — presets carry only `hidden_equipment` flags; use `/item replace entity <npc> armor.head with …` or the editor), position/rotation, health, UUID.
+
+## 2. `NpcData`
+
+```json
+{
+  "name": { "text": "Bram", "color": "gold" }, "name_visible": true,
+  "skin": { "type": "default", "name": "sunny" }, "model": "auto",
+  "pose": { "kind": "standing" }, "dialog": "world:bram", "style": "npcs_ld:parchment",
+  "invulnerable": true, "scale": 1.0, "no_gravity": false, "silent": false,
+  "hidden_equipment": ["offhand"], "mob_model": "minecraft:villager"
+}
+```
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `name` | text component | `{"text":"NPC"}` | Also the entity's CustomName. |
+| `name_visible` | bool | `true` | |
+| `skin` | `{"type":"default","name":"steve"}` \| `{"type":"player","name":"Notch"}` \| `{"type":"url","url":"https://…/skin.png"}` | default steve | Bundled names: `steve alex ari efe kai makena noor sunny zuri`. |
+| `model` | `auto` \| `classic` \| `slim` | `auto` | |
+| `pose` | NpcPose (§3) | `{"kind":"standing"}` | Player model only. |
+| `dialog` | ResourceLocation | absent | Absent → `npcs_ld:placeholder` on interact. |
+| `style` | ResourceLocation | absent | Bundled: `npcs_ld:default`, `holo`, `parchment`, `pinned`. |
+| `invulnerable` | bool | `true` | |
+| `scale` | float 0.1–10 | `1.0` | Sets the vanilla **`minecraft:generic.scale`** attribute on the entity, so hitbox, eye height, name tag and rendering all follow it. |
+| `no_gravity` / `silent` | bool | `false` | |
+| `hidden_equipment` | list of slots | `[]` | `head chest legs feet mainhand offhand`; `body` and unknown names are codec errors. Items stay on the entity. |
+| `mob_model` | ResourceLocation | absent | Render as this living entity type; equipment, rotation and scale carry over. |
+
+Not in NpcData: attributes other than scale (health 20, speed 0.25, knockback resistance 1 fixed), AI, equipment items.
+
+## 3. Pose (`NpcPose`) — same in `npc.pose` and `config/npcs_ld/poses/<name>.json`
+
+```json
+{ "kind": "custom", "rotations": { "right_arm": [0.0, 0.0, 90.0] }, "positions": {}, "scales": {}, "hidden": ["left_leg"] }
+```
+
+`kind`: `standing` | `sitting` | `custom` (default `standing`). `rotations` (degrees), `positions` (pivot offsets in model pixels), `scales` (multipliers) are maps part → `[x,y,z]` and are **only applied when `kind` is `custom`** (kept but ignored otherwise). `hidden` applies in every kind. Parts: `head body right_arm left_arm right_leg left_leg`. Sitting baseline: `right_arm/left_arm [-36,0,0]`, `right_leg [-81,18,4.5]`, `left_leg [-81,-18,-4.5]`.
+
+## 4. Commands (all under `/npcs_ld`, whole tree requires op level 2)
+
+```
+/npcs_ld npc spawn                                   default NPC 2 blocks ahead of the player, facing them
+/npcs_ld npc spawn <name…>                           greedy string → literal (uncoloured) name
+/npcs_ld npc spawn preset <preset>                   ResourceLocation arg: npcs_ld_example:guide or quests/mayor, unquoted
+/npcs_ld npc set <npc> name <component>              "Bob" or {"text":"Bob","color":"gold"}
+/npcs_ld npc set <npc> skin default <name> | player <playername> | url <url…>
+/npcs_ld npc set <npc> model auto|classic|slim
+/npcs_ld npc set <npc> dialog <id> | none
+/npcs_ld npc set <npc> style <id> | none
+/npcs_ld npc set <npc> invulnerable|namevisible true|false
+/npcs_ld npc set <npc> scale <0.1..10>
+/npcs_ld npc export <npc> <preset> [world]           ResourceLocation arg (subfolders OK); default → config, `world` → world folder
+/npcs_ld npc presets                                 names from all sources
+/npcs_ld npc remove <npc>
+/npcs_ld dialogs list | validate <id> | dump <id> | reload
+/npcs_ld editor <id>
+/npcs_ld talk <id> [player]
+/npcs_ld flags list [player] | set <player> <key> <value…> | clear <player> <key> | reset <player>
+```
+
+No command exists for poses (removed — use the pose editor or the `set_pose` action), `no_gravity`, `silent`, `hidden_equipment`, `mob_model`, or equipment items — editor or `/data modify entity <npc> NpcData.<key> set value …` only. Interaction: right-click = talk; crouch + right-click (op 2) or the `npcs_ld:npc_wand` = editor. Entity id `npcs_ld:npc` (NBT key `NpcData`); items `npcs_ld:npc_spawn_egg`, `npcs_ld:npc_wand`.

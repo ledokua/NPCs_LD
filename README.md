@@ -1,0 +1,596 @@
+# NPCs_LD
+
+NPCs with node-graph dialogs for Minecraft **1.21.1** (Fabric and NeoForge). Everything is authored
+in-game: a full-screen dialog graph editor, an NPC appearance editor with a live preview, a pose editor,
+equipment, and one-file NPC presets. Built on [VectorLib](../VectorLib) for the vector UI.
+
+> Status: in development. All editing requires operator level 2.
+
+## Contents
+
+[Getting started](#getting-started) · [The dialog editor](#the-dialog-editor) · [Node types](#node-types) ·
+[How a line is presented](#how-a-line-is-presented) · [Free-walk quests](#free-walk-quests-pinned--wait-for) ·
+[Conditions](#conditions) · [Actions](#actions) ·
+[Placeholders](#placeholders) · [Idle loops](#idle-loops-speech-bubbles) · [The NPC editor](#the-npc-editor) ·
+[Styles](#styles--one-file-dialogs-and-bubbles) · [Style editor](#the-in-game-style-editor) · [Presets](#npc-presets--one-file-everything) ·
+[Datapacks & resource packs](#datapacks--resource-packs) · [Commands](#commands) ·
+[File locations](#file-locations) · [Addon API](#addon-api)
+
+## Getting started
+
+1. Install NPCs_LD for your loader (VectorLib is bundled in both the Fabric and the NeoForge jar).
+2. `/npcs_ld npc spawn Bob` — spawns an NPC.
+3. **Crouch + right-click** the NPC (or right-click it with the config wand) — the dialog editor opens.
+4. Wire `Entry → Dialog`, write some text, **Ctrl+S**, save as `world:bob` — right-click the NPC to talk.
+
+Prefer to read a finished one first? Drop [`docs/examples/datapack`](docs/examples/datapack) into your
+world's `datapacks/` folder, `/reload`, then
+`/npcs_ld npc spawn preset npcs_ld_example:guide`. See [Datapacks & resource packs](#datapacks--resource-packs).
+
+## The dialog editor
+
+A conversation is a graph. The **Entry** box's wires say where it may start; route them through
+Condition/Gate nodes for conditional starts, and among the passing candidates the Dialog with the highest
+`priority` wins.
+
+- **Groups** get their ports from Input/Output pins on the side rails (⊕ adds one, or drop a wire on ⊕).
+  Flow pins carry the conversation, value pins carry booleans across the group boundary.
+- The **≡ menu** holds undo/redo, Save / Save as / Load, the **NPC preset** export, settings (wire style:
+  curves / direct / 2D; snap-to-grid with apply-to-existing) and the **Keys** reference — press **Keys** for
+  every mouse and keyboard binding.
+- Single click selects; **double-click opens** a node's editor (for a group, it opens the group).
+- Dialog and option text supports `&`-colour codes and `&#RRGGBB`, with a rich text editor behind ✎.
+- Broken graphs still load. Problems show as badges on the offending nodes and in the Problems list;
+  errors block saving, warnings do not.
+
+Dialogs are JSON (every key and default is listed in [`docs/FORMAT.md`](docs/FORMAT.md)). Bundled ones come from datapacks (`data/<ns>/npc_dialogs/`); yours are written to the
+world (`world:` ids) or the instance config (`config:` ids).
+
+### Node types
+
+| Node | Ports | What it does |
+|---|---|---|
+| **Dialog** | `in`, `options`, `next` | A line the NPC says. Carries the speaker, style, presentation, entry priority and auto-continue. |
+| **Option** | `in`, `next` | A player choice, attached to a Dialog's `options` port. Offered top-to-bottom by canvas position. |
+| **Condition** | `in`, `true`, `false`, `value` | Branches on a [condition](#conditions), or feeds its result out as a boolean. |
+| **Gate** | `in`, `inputs`, `true`, `false`, `value` | Combines booleans: `and` / `or` / `xor` / `not`. |
+| **Action** | `in`, `next` | A titled, reorderable list of [actions](#actions); all of them run. |
+| **Wait** | `in`, `next` | Pauses the conversation (ticks / seconds / minutes / hours / days). |
+| **Wait For** | `in`, `success`, `timeout` | Parks the conversation until a [condition](#conditions) passes — or a timeout runs out. The heart of [free-walk quests](#free-walk-quests-pinned--wait-for). |
+| **Random** | `in`, `out1…outN` | Picks one wired output at random, by weight. |
+| **Split** | `in`, `out1…outN` | Runs **every** wired exit, top to bottom. |
+| **Merge** | `in1…inN`, `next` | A junction: many wires arrive, one leaves. |
+| **Bubble** | `in`, `visible`, `next` | A speech bubble above the NPC's head — see [idle loops](#idle-loops-speech-bubbles). |
+| **Passive Entry** | `next` | Where the NPC's idle loop starts. |
+| **Group** | from its pins | A nested sub-graph. |
+| **Input / Output** | — | A group's pins, on its side rails. |
+| **Note** | — | An editor-only sticky. Never runs. |
+
+Random, Split and Merge always show one spare **⊕** port; wire it and a new slot appears, unwire the last
+one and it goes away again.
+
+#### Split and Merge
+
+**Split** runs *every* wired exit, so a row of Action nodes fires in one go. The branches share one
+conversation, so only the first to show a line or start a wait keeps it — the rest still run their actions.
+That makes Split a good fit for several Actions and a poor one for two Dialogs; the validator warns about
+the second case.
+
+**Merge** is the mirror: many wires arrive on `in1…inN` and leave through one `next`. It adds no capability
+— flow inputs already accept several wires — it is there so a graph where a dozen paths converge stays
+readable, each wire landing on its own dot instead of piling onto one.
+
+### How a line is presented
+
+A dialog's **presentation** decides whether the player is held in place — not whether the line has options:
+
+| presentation | the player | answering it |
+|---|---|---|
+| `screen` | held still, cursor free | click a row, `1`–`9`, or Enter |
+| `world_anchored` | held still, cursor free | same |
+| `in_world` | **keeps walking** | click (either button) the billboard where you are pointing; Enter continues, Esc leaves |
+| `pinned` | **keeps walking** | never — it takes no input at all; it advances by `auto_continue` or a **Wait For** node |
+
+`in_world` deliberately leaves the number keys **and Space** alone — Space is jump, and the point of the
+mode is that you can still move. Walk far enough from the NPC and the conversation closes itself. A line
+with no NPC to hang on (one opened by command) falls back to `screen` and holds you still like one.
+
+`pinned` hovers at a fixed spot on the HUD (the bundled `npcs_ld:pinned` style puts it mid-right) and
+**draws on top of other screens** — the crafting table, the inventory, a quest book all open underneath it
+while the instruction stays visible. Clicks and keys all go to the game, so a pinned line must carry
+`auto_continue` or lead into a Wait For; the validator reminds you. There is no leash and no close button
+either: walking out on one is handled server-side by the Wait For's *abandon radius* below.
+
+A Dialog node can also **continue by itself** after N ticks (`auto_continue`, 20 ticks = 1s). The count
+starts once the text has finished typing, and only runs while there is no option the player could pick —
+which is what stops an option-less narration line in `screen` mode being a dead end.
+
+Blocking dialogs (`screen` / `world_anchored`) carry a **History** button in the top-right corner: a
+scrollable log of the conversation so far — every line the NPC said and every answer the player picked —
+kept per conversation, up to the last 100 lines. Esc or a click closes the log, not the dialog.
+
+### Free-walk quests (pinned + Wait For)
+
+The two combine into "go do X, I'll wait", and the step shape is just a straight line:
+`pinned line → Wait For → success → next pinned line → …`. A pinned line **without auto-continue** hands
+the flow straight on in the same walk (it cannot be clicked, so there is nothing to wait for) — the Wait
+For behind it is armed the instant the line appears. Do the step while the text is still typing and it
+counts; the next line replaces the half-typed one at once. Give a pinned line `auto_continue` only to pace
+*line after line* (an intro in two parts), never before a wait — and only one line can show per walk, which
+the validator reminds you about.
+
+- **Wait For** holds any condition and polls it every few ticks, server-side. Passing leaves through
+  `success`, running out of `timeout_ticks` (0 = wait forever) through `timeout`. Only players actually
+  parked in one are ticked, so idle NPCs cost nothing.
+- A condition that is **already true when the flow arrives** passes straight through (unless this walk just
+  showed a line — then the parked wait's first poll, a few ticks later, catches it), so linear wirings
+  don't miss early completions either.
+- Its **abandon radius** (blocks from where the conversation started, default 64, 0 = off) quietly closes
+  the session of a player who wandered off mid-quest — the safety net for pinned overlays, which have no
+  close button. For a custom "hey, come back!" branch instead, poll the **distance to the NPC** condition
+  yourself (a `min`/`max` band: "within 8", "beyond 10", or both).
+- **Right-clicking the NPC again while a Wait For is parked does not restart the dialog** — it raises the
+  **talked to the NPC again** condition instead. That is the "come back and talk to me" step: wait for it,
+  then continue with a normal `screen` line and the conversation locks the player again. Clicking the NPC
+  when the conversation is *not* parked keeps the old behavior (starts over).
+- The conditions built for these steps: **screen / menu open** (any container screen, or one menu id —
+  `minecraft:crafting` is the crafting table), **using item** (holding right-click: drawing a bow, blocking,
+  eating; optionally a specific item/`#tag` held for at least N ticks), **talked to the NPC again**,
+  **distance to the NPC**, and the counting pair **broke blocks** / **killed entities** — an id or a
+  `#tag` (`#minecraft:logs`, `#minecraft:skeletons`) plus an amount, read from the vanilla statistics. In a
+  Wait For they count **from the moment the wait starts** ("now break 5 logs"); in a plain Condition node
+  they check the lifetime total ("has ever mined stone"). Creative-mode breaks don't increment the block
+  statistic. Plus everything that already existed (*item in inventory* covers "craft a pickaxe").
+
+- **Show progress** (a toggle on the Wait For node, off by default) draws a live progress row under the
+  player's dialog while the wait runs — an optional label ("Zombies slain"), a thin bar, and "3 / 5"
+  updating as they get there. It works with any counting condition (broke blocks, killed entities, dealt
+  damage, spells cast, items bought); conditions with nothing to count show nothing. The row appears the
+  moment the wait arms and vanishes with the next line.
+
+The bundled dialog **`npcs_ld:tutorial_pickaxe`** is a complete worked example — an NPC that teaches
+crafting a wooden pickaxe: a `block_broken` wait (punch a log, `#minecraft:logs`), a `menu_open` wait, an
+`item` wait, a `talked_again` wait, and one shared timeout ending. Point any NPC at it
+(`/npcs_ld npc set <npc> dialog npcs_ld:tutorial_pickaxe`) or open it in the editor to read.
+
+#### Client-reported conditions and keys
+
+Some steps are invisible to the server: pressing a keybind, opening your *own* inventory (no packet is ever
+sent for it), or another mod's screens. Two conditions cover them — **key pressed / held (client)** and
+**screen open (client)**. Inside a Wait For, the condition is shipped to that player's client, watched
+there every frame (other screens open included), and reported back with a single packet the moment it
+passes; anywhere else these conditions are always false, and the validator warns.
+
+- **key** names a *key mapping*, not a physical key: `key.inventory`, `key.jump`, another mod's
+  `key.zoomify.zoom`. It is checked against whatever that mapping is **bound to on each player's client**,
+  so remapped keys just work. `held_ticks` 1 is a press; 20 is "hold it a full second" (hold `C` to zoom,
+  hold RMB… though bow-drawing is better served by the server-side *using item* condition). The editor's
+  picker lists every mapping on your client — vanilla and modded — with its current binding.
+- **screen open** takes a registered alias (`inventory`; with the compat mods installed also
+  `ftbquests:book` and `puffish_skills:screen`), a screen class name, or nothing for "any screen at all".
+- Because the client is the one reporting, treat these as tutorial glue, not anti-cheat: a player skipping
+  their own tutorial only cheats themselves. Don't gate rare rewards on them.
+
+Dialog text (options and speaker too) can show a player's actual binding with the
+**`{key:key.inventory}`** placeholder — it renders as "E" (or whatever they bound) on each client, unlike
+the server-side `{player}` placeholders, which is why it uses the mapping name rather than a letter.
+Combined: `Press {key:key.inventory} to open your inventory.` stays correct for everyone.
+
+There is also a **close open screen** action: it shuts whatever screen the player has open (the quest book
+an earlier action opened, the skills screen, a crafting table) the way Esc would — the only way to close
+screens that have no server-side handle, like FTB's book or Puffish's skills screen.
+
+A complete spell-binding tutorial (Spell Engine) is three waits: *menu open* on the binding table's menu
+(pick it from the `@menus` list with Spell Engine installed) → *spells known (count)* for "now bind one
+more spell" (counted from the wait's start, so it works for veterans with full books too) → *talked to the
+NPC again* for the walk back.
+
+### Conditions
+
+Used by Condition nodes, by option gating, and by a Bubble's `visible` input.
+
+| Condition | Checks |
+|---|---|
+| flag | a per-player dialog flag: set, equals, or a numeric compare |
+| item in inventory | an item or `#tag`, with optional data-component matching |
+| equipment / held item | what the player is wearing or holding |
+| advancement | whether an advancement is granted |
+| player health % | health as a percentage |
+| xp level | experience level |
+| permission level | operator level |
+| time of day | the world time window |
+| weather | clear / rain / thunder — `rain` is also true during a thunderstorm; `clear` means not raining |
+| biome | the player's biome |
+| dimension | the player's dimension |
+| scoreboard value | a scoreboard objective within a band (a missing score counts as 0) |
+| is talking to NPC | whether the player has a conversation open — *this* NPC or *any* |
+| screen / menu open | a container screen is open — any, or one menu id (`minecraft:crafting`, …) |
+| using item | actively using an item (holding RMB) — any or one item/`#tag`, for at least N ticks |
+| talked to the NPC again | the player re-clicked the conversation's NPC while it was parked in a Wait For |
+| distance to the NPC | blocks to the NPC (or the conversation's start), as a `min`/`max` band |
+| broke blocks | N of a block or `#tag`, from vanilla stats — since the wait started, or lifetime elsewhere |
+| killed entities | N of an entity type or `#tag`, from vanilla stats — since the wait started, or lifetime elsewhere |
+| dealt damage | N HP of damage (after armor) to anything, an entity type/`#tag`, or `minecraft:player` — **Wait For only**, counted from when the wait starts |
+| key pressed / held (client) | a key mapping's bound key is pressed or held — [client-reported](#client-reported-conditions-and-keys), Wait For only |
+| screen open (client) | a screen is open on the client — any, an alias, or a class — [client-reported](#client-reported-conditions-and-keys), Wait For only |
+
+Several wires into one boolean input are **ANDed** — every one must pass. For "any of these", wire them
+into a **Gate** set to `or` and run its single output on.
+
+### Actions
+
+| Action | Does |
+|---|---|
+| give item / clear item | with full data components; clear can destroy the removed items (like `/clear`) or drop them at the player's feet — `take item` is the old name and still loads |
+| message | chat, action bar or title, rich text |
+| flag | per-player flags: set, clear, add, subtract |
+| run command | as the NPC, as the player, or as the server |
+| play sound | searchable id picker; at the NPC or the player, to everyone or just the player |
+| set npc pose | a preset or one of your saved poses |
+| teleport | move the player |
+| give/take xp | experience |
+| heal / damage % | heal or hurt the player by a percent of max or current HP — damage lands as magic (armor doesn't dilute it) and 100% of current HP kills |
+| advancement | grant or revoke |
+| open dialog / close dialog | jump to another dialog, or end the conversation |
+| close open screen | shut whatever screen the player has open (quest book, skills screen, crafting table) — never the dialog itself |
+
+### Placeholders
+
+Resolved server-side in dialog text, option text, speaker names and `run command` actions:
+
+| Placeholder | Meaning |
+|---|---|
+| `{player}` | the interacting player's name |
+| `{player_uuid}` | the player's UUID |
+| `{npc}` | the NPC's display name |
+| `{npc_uuid}` | the NPC's UUID |
+| `{x}` `{y}` `{z}` | the player's block position |
+| `{t:some.lang.key}` | a **translation key** — everyone reads their own language (details below) |
+
+Example: `Hello {player}!` · `/give {player} emerald` · `/tp {player} {x} 100 {z}` ·
+`{t:mypack.dialog.blacksmith.greeting}`.
+
+`{t:...}` keys resolve in layers, tried in order:
+
+1. **The server's local folder** — plain lang JSON at `config/npcs_ld/lang/<locale>.json`. No datapack
+   needed; re-read by `/npcs_ld dialogs reload`.
+2. **Datapack tables** — the same JSON shape at `data/<ns>/npc_lang/<locale>.json`, any namespace, merged.
+3. A key the server doesn't know is sent as a normal translatable component, so a **client resource
+   pack's** lang files still resolve it.
+
+For layers 1–2 the server picks the entry matching each player's *own client language* (falling back to
+`en_us`) and bakes the text into the line — **players need no resource pack, no mod-side files, nothing**;
+the same idea as FTB Quests' server-held quest translations. It works in a Wait For's progress label too,
+and values keep the full toolbox: `&`-codes for colour and `{player}` / `{npc}`-style placeholders resolve
+*inside* the translated text. In `run command` strings (which cannot carry components) the server-side
+layers apply and then the server's own language.
+
+**Extracting typed text** (FTB-style, but explicit): every text field in the editor — dialog line, option,
+bubble — has a **⇢ extract to lang key** button. Write your line normally (`Hi, I am {npc}!`), press it,
+and the text lands in `config/npcs_ld/lang/en_us.json` under a key made from the dialog and node ids while
+the field becomes `{t:that.key}`. Then copy `en_us.json` to `uk_ua.json` (etc.) and translate the values —
+placeholders and colours included (`Привіт, я {npc}!`). Save the dialog afterwards as usual.
+
+The bundled farmer example (`npcs_ld:example_farmer`) ships `npc_lang` tables in English and Ukrainian —
+switch your client language and talk to him.
+
+## Idle loops (speech bubbles)
+
+Drop a **Passive Entry** node into the NPC's dialog and wire it to a chain of **Bubble** nodes. The NPC
+walks that chain on its own — no player, no conversation — and the lines appear as speech bubbles above its
+head. `Passive Entry → Bubble → Wait 30s` mutters something every half minute; running off the last wire
+restarts after the passive entry's *restart delay*, so a chain that loops through a Wait never reaches it.
+
+- A bubble takes a **duration** (derived from the text length by default), a **range**, an optional
+  **style**, and a **show through walls** checkbox — off by default, so a wall hides it like anything else.
+- The `visible` input is tested **per nearby player**, so a line can be meant for one of them only.
+- **The loop runs once per listener, each at their own pace.** A bubble someone cannot see costs them no
+  time and swallows the Wait after it, so they never sit through a hole where another player's line was.
+- Conditions are evaluated **for that listener** — an *is talking to NPC* condition through a NOT gate
+  hushes the loop for whoever is already mid-conversation. Actions are skipped, since each would otherwise
+  fire once per listener.
+- The conversation and the idle loop live in the same file: a Passive Entry node is what makes an NPC idle.
+
+Bubbles also work inside a conversation as an aside: the bubble pops up and the flow continues at once.
+
+## The NPC editor
+
+The head button in the editor toolbar switches to the NPC editor (Esc goes back):
+
+- **Name** (`&`-codes) and name visibility.
+- **Model**: the player model — or any living mob (skeleton, blaze, villager, …) rendered in the NPC's
+  place, from a searchable list. Mob models animate themselves, follow the NPC's head and body rotation,
+  wear its equipment and scale with it; the pose editor applies to the player model only.
+- **Skin** (player model): bundled (steve, alex, …), any player's skin by name, or a skin PNG URL.
+- **Pose editor** — tabs for *Default* (named poses plus your saved ones), *Basic* (rotations), *Advanced*
+  (+ pivot offsets) and *Custom* (+ scales); per-part visibility checkboxes and ✎ for exact values. Drag the
+  preview to rotate, scroll to zoom. Poses save to `config/npcs_ld/poses/*.json`.
+- **Equipment**: pick any stack from your inventory (items are copied, not taken) — or ∅ — then click an NPC
+  slot. Any item fits any slot, and each slot can be hidden from rendering.
+- **Special**: invulnerable, no gravity, silent, scale. Scale is the vanilla `minecraft:generic.scale`
+  attribute, so the hitbox, eye height and name tag grow with the model.
+
+Planned: attributes (health, movement speed), custom imported models with custom textures.
+
+## Styles — one file, dialogs and bubbles
+
+A style is a single JSON in a **resource pack** (not a datapack):
+
+```
+assets/<yourpack>/npc_styles/holo.json      →  style id  <yourpack>:holo
+```
+
+Every field has a default, so the smallest legal style is `{"panel": {"texture": "..."}}`. The same file
+carries the dialog panel *and* the speech bubbles:
+
+```json
+{
+  "panel":   { "texture": "yourpack:textures/styles/holo/panel.png", "insets": 8 },
+  "width":   260,
+  "name":    { "position": "above", "background": { "texture": "…/tab.png", "insets": 4 } },
+  "text":    { "color": "#F0F0F0", "chars_per_tick": 2 },
+  "options": {
+    "layout": "attached",
+    "texture":          { "texture": "…/button.png",          "texture_width": 32, "texture_height": 16, "insets": 4 },
+    "hover_texture":    { "texture": "…/button_hover.png",    "texture_width": 32, "texture_height": 16, "insets": 4 },
+    "disabled_texture": { "texture": "…/button_disabled.png", "texture_width": 32, "texture_height": 16, "insets": 4 },
+    "hover_color": "#FFFFA0"
+  },
+  "placement": { "mode": "world_anchored" },
+  "bubble": {
+    "fill": "#CC0B2A38", "stroke": "#FF48CAE4", "corner_radius": 1,
+    "max_width": 150, "padding_x": 7, "padding_y": 5,
+    "text_color": "#FFCAF0F8", "tail_width": 8, "tail_height": 5,
+    "world_scale": 0.02, "y_offset": 1.05
+  }
+}
+```
+
+A `progress` section styles the wait_for progress row (the *show progress* toggle on a Wait For node).
+**Everything it doesn't set is inherited from the option rows** — their texture behind it, their
+`text_color` and `text_shadow` for the label, their `hover_color` as the bar fill — so a style with no
+`progress` section already matches itself. Set fields to break away:
+
+```json
+"progress": {
+  "texture": { "texture": "…/chip.png", "texture_width": 32, "texture_height": 16, "insets": 4 },
+  "row_background": true,
+  "height": 18, "label_scale": 0.75, "label_color": "#FF2B1B0E", "label_shadow": false,
+  "bar_height": 4, "bar_radius": 2, "track_color": "#505A4632", "fill_color": "#FF7A4A1E"
+}
+```
+
+(`row_background: false` removes the chip entirely when no `texture` is set.) The style editor's preview
+shows the row on every base, so you see it while placing and sizing.
+
+Nine-slice panels are **one texture plus `insets`** — in texture pixels, either `[left, top, right, bottom]`
+or a single number — not nine separate files; the regions are cut at load time. Textures are referenced by
+full id, so they can live anywhere in your pack.
+
+Five things in a style are nine-sliced, and they all take that same shape:
+
+| Slot | Field | |
+|---|---|---|
+| Dialog panel | `panel` | the one required field in a style |
+| Option buttons | `options.texture`, `options.hover_texture`, `options.disabled_texture` | optional |
+| Speaker name tab | `name.background` | optional |
+| Speech bubble | `bubble.panel` | optional; without it the bubble is a drawn rounded box |
+| Progress row chip | `progress.texture` | optional; without it the option row texture is reused |
+
+Hover and disabled both **fall back to `texture`**, and if you set none of the three the option rows draw as
+plain coloured text with nothing behind them — that is what the built-in `default` style does. `holo` and
+`parchment` set all three at 32×16 with `insets: 4`.
+
+Each slot also takes `edge_mode` / `center_mode` (`stretch` or `tile`), `border_scale` and `tint`.
+
+### Higher-resolution textures
+
+Any texture size works — UVs are normalised by `texture_width`/`texture_height`, so those two just have to
+match the real image. Resolution never changes layout: a dialog is `width` GUI units wide (default 260)
+whatever you feed it. What you get is detail, not size.
+
+**Nine-slice slots** need one extra step. `insets` are in *texture* pixels, and the border is drawn
+`insets × border_scale` GUI pixels thick — so scaling the image up without scaling `border_scale` down gives
+you a panel that looks like it is made of picture frames:
+
+| Texture | `insets` | `border_scale` | Border on screen |
+|---|---|---|---|
+| 48×48 | 8 | 1 (default) | 8 px |
+| 96×96 (2×) | 16 | 0.5 | 8 px — same look, twice the detail |
+| 192×192 (4×) | 32 | 0.25 | 8 px — same look, four times the detail |
+| 192×192 (4×) | 32 | 1 ← forgotten | 32 px — far too chunky |
+
+The rule is `border_scale = 1 / upscale`. Tiling (`edge_mode`/`center_mode`: `tile`) scales with it too, so a
+tiled edge keeps its tile size on screen.
+
+**Ornaments** (`decorations`) are not nine-sliced and need no `border_scale` — their source size and drawn
+size are simply separate fields:
+
+```json
+{ "slot": "ornament", "anchor": "top_center", "texture": "yourpack:textures/styles/holo/ornament.png",
+  "texture_width": 128, "texture_height": 128, "width": 32, "height": 32 }
+```
+
+Keep `width`/`height` in the image's aspect ratio or it stretches.
+
+One caveat: canvas textures are sampled with **no blur and no mipmaps**, so a high-resolution image squeezed
+into a small space stays crisp but can alias. It is most visible on `in_world` and `world_anchored`
+canvases, which scale continuously with distance. Aim for a drawn size that is a clean fraction (½, ¼) of
+the texture size.
+
+Colours are `"#RRGGBB"` or `"#AARRGGBB"`. Presentation modes are `screen`, `world_anchored`, `in_world`,
+`pinned` (see [How a line is presented](#how-a-line-is-presented)).
+
+A bubble uses its node's style override if it has one, otherwise the NPC's dialog style. Give `bubble` a
+`panel` to draw a nine-slice instead of the rounded box, or `"tail_height": 0` to drop the pointer. Whether
+a bubble shows through walls is **not** part of the style — it is a checkbox on the Bubble node, because it
+is a per-bubble decision rather than a theme one.
+
+The built-in `default`, `holo` and `parchment` styles all ship a `bubble` section to copy from, and there is
+a complete example at
+[`docs/examples/resourcepack`](docs/examples/resourcepack).
+
+### The in-game style editor
+
+You do not have to write a style file to get a variant of one. In the NPC editor, **✎ Style editor…** (under
+the style dropdown) opens a full-screen editor:
+
+1. Pick a **base style** — colours and textures come from it.
+2. Choose the **presentation**. For `screen`, pick an anchor, then **drag the test dialog** anywhere and
+   **scroll** to scale it; the offsets and scale update as you go. World modes expose the numbers instead
+   (height above the NPC, world scale), previewed at the screen centre.
+3. Set the **panel width** and **min height** — height is a floor, a long line still grows past it — with
+   an optional **keep proportion** lock (`4:3`, `16:9`, or a plain height ÷ width) that moves one slider
+   with the other. **Scale** is separate: it enlarges the whole panel, text included, where width reflows it.
+   Then whether to **dim the background**.
+4. **Save as** a name → `config/npcs_ld/styles/<name>.json`, available at once as `config:<name>` in every
+   style dropdown.
+
+So `holo` → anchor `center_right`, drag it in from the edge, save as `holo_right_middle_screen` is a few
+seconds' work. The saved file is a **complete style**, not a diff against its base — drop it into a
+resource pack under `assets/<ns>/npc_styles/` unchanged and it becomes `<ns>:holo_right_middle_screen`.
+
+**Other screen sizes.** A position is an anchor plus an offset in GUI pixels. The anchor is what travels:
+`center_right` is the right edge on every screen, and GUI pixels follow each player's GUI Scale, so the
+panel keeps its size relative to their text. The offset does *not* scale — so when you release a drag, the
+editor re-expresses the spot as the **nearest anchor plus a small offset**. A panel dragged into a corner is
+saved anchored to that corner, and stays there on a smaller screen instead of falling off it.
+
+Styles are client-side, so a `config:` style is personal: on a server, other players see the default unless
+they have the same file. Ship it in a resource pack for them.
+
+## NPC presets — one file, everything
+
+**≡ → NPC preset…** writes a single JSON with the NPC's appearance **and every dialog it uses** — the open
+graph plus everything reached through `open dialog` actions.
+
+`/npcs_ld npc spawn preset <name>` spawns it: the bundled dialogs are written back under their own ids and
+the NPC is pointed at them. Presets come from three places, later ones shadowing earlier:
+
+1. datapacks — `data/<ns>/npc_presets/**` → `<ns>:sub/name` (read-only)
+2. this instance — `config/npcs_ld/presets/**` → `sub/name`
+3. this world — `<world>/data/npcs_ld/presets/**` → `sub/name`
+
+Subfolders work in all three, so `presets/quests/mayor.json` is simply the preset `quests/mayor`.
+`/npcs_ld npc export` always writes to the config or world folder; re-exporting over an existing file keeps
+its `comment`. Spawning rewrites `open dialog` targets inside the bundled graphs alongside the NPC's own
+dialog, so a chain spawned from a datapack keeps working after that datapack is removed.
+
+Ready-made: [`docs/example-presets/farmer_bram.json`](docs/example-presets/farmer_bram.json) — drop it into
+`config/npcs_ld/presets/` and spawn it.
+
+## Datapacks & resource packs
+
+Two complete, working examples live in [`docs/examples`](docs/examples) and are parsed by the test suite, so
+they always match the current schema.
+
+**[`docs/examples/datapack`](docs/examples/datapack)** — copy into `<world>/datapacks/`, then `/reload`:
+
+```
+pack.mcmeta
+data/npcs_ld_example/npc_dialogs/guide.json    →  dialog  npcs_ld_example:guide
+data/npcs_ld_example/npc_presets/guide.json    →  preset  npcs_ld_example:guide
+```
+
+```
+/npcs_ld npc spawn preset npcs_ld_example:guide
+```
+
+The `guide` dialog is a small tour of the newer features: an `in_world` line you can walk around, a
+self-continuing narration line, a **Split** firing two actions plus a line, a **Merge** collecting both
+endings, and an idle loop whose bubble is hushed while you are talking to the NPC.
+
+**[`docs/examples/resourcepack`](docs/examples/resourcepack)** — copy into `resourcepacks/` and enable it:
+
+```
+pack.mcmeta
+assets/npcs_ld_example/npc_styles/slate.json   →  style  npcs_ld_example:slate
+```
+
+Point an NPC at it with `/npcs_ld npc set <npc> style npcs_ld_example:slate`, or per dialog node in the
+inspector.
+
+## Commands
+
+```
+/npcs_ld npc spawn [name]                    spawn an NPC (op 2)
+/npcs_ld npc spawn preset <preset>           spawn from a preset (appearance + dialogs)
+/npcs_ld npc set <npc> …                     dialog | skin | model | style | invulnerable | namevisible | scale
+/npcs_ld npc export <npc> <preset> [world]   write a one-file preset
+/npcs_ld npc presets                         list presets from every source
+/npcs_ld npc remove <npc>                    remove an NPC
+/npcs_ld dialogs list|validate|dump|reload
+/npcs_ld editor <id>                         open the dialog editor on any dialog
+/npcs_ld talk <id> [player]                  start a dialog without an NPC
+/npcs_ld flags list|set|clear|reset          per-player dialog flags
+```
+
+## File locations
+
+| What | Where |
+|---|---|
+| Dialogs (world) | `<world>/data/npcs_ld/dialogs/…` → `world:` ids |
+| Dialogs (instance) | `config/npcs_ld/dialogs/…` → `config:` ids |
+| Dialogs (datapack) | `data/<ns>/npc_dialogs/…` → `<ns>:sub/name` |
+| NPC presets (world / instance) | `<world>/data/npcs_ld/presets/…`, `config/npcs_ld/presets/…` |
+| NPC presets (datapack) | `data/<ns>/npc_presets/…` → `<ns>:sub/name` |
+| Styles (dialogs + bubbles) | `assets/<ns>/npc_styles/<name>.json` (resource packs) |
+| Styles (this client) | `config/npcs_ld/styles/…` → `config:sub/name` (the style editor saves here) |
+| Poses (client) | `config/npcs_ld/poses/` |
+| Editor settings | `config/npcs_ld/editor.json` |
+
+## Addon API
+
+Other mods can register their own conditions, actions and node types through the `npcs_ld` and
+`npcs_ld_client` entrypoints — see [`API.md`](API.md).
+
+## Compatibility
+
+All optional: each activates only when its mod is installed, and the editor's condition and action pickers
+gain a **"from"** dropdown — *Vanilla*, then one group per mod — the moment any of them is present.
+
+| Mod | Conditions | Actions |
+|---|---|---|
+| [Pufferfish's Skills](https://modrinth.com/mod/pufferfishs-skills) | skill unlocked / locked · category unlocked · points left / total / spent, level, xp | unlock or lock a skill · give / take points, xp, or a % of the current level (one action, three units; points show under the `npcs_ld:dialog` source) · unlock / lock / reset a category · open the skills screen |
+| [FTB Quests](https://modrinth.com/mod/ftb-quests) | quest completed / started / available (per team) · task completed / started / available · reward claimed — one reward, or every reward of a quest | complete a quest or a single task · **reset** a quest or task (FTB's own reset path — a quest reset clears its tasks and the player's claimed rewards, so claim-then-reset makes a quest repeatable) · claim a reward · open the quest book, optionally on a quest |
+| [Spell Engine](https://modrinth.com/mod/spell-engine) | has spells — any / all / at least N of a picked set, in the held item, the equipped spell book, or anywhere · **spells known (count)** — a counting condition: in a Wait For, "bind N *more* spells from now" · **spells cast** — Wait For only: "cast (these) spells N times", counted from when the wait starts | add or remove a set of spells on the held item or the spell book |
+| [Waystones](https://modrinth.com/mod/waystones) | waystone activated — by name, or any at all · **waystones activated (count)** — a counting condition: in a Wait For, "activate N *more* waystones from now" | activate or forget a waystone for the player · teleport the player to a waystone, free or charging the usual warp costs — all by the waystone's given name, case-insensitive |
+| Economy_LD | balance within a band (at least / at most) · **bought from a shop** — Wait For only: the player buys N items (any, or one item/`#tag`) from any shop | give / take / set balance — a failed take does nothing, so gate paid branches behind a balance condition |
+| [Trinkets](https://modrinth.com/mod/trinkets) | trinket equipped — an item or `#tag` (with optional data-component matching) in a slot: `hand/ring`, a bare `ring` for every group, empty for any slot; polls live state, so behind a Wait For it reads "put it on" | give a trinket into the first free slot that accepts it (data components included; falls back to a vanilla give when none is free) · clear trinket slots — all, one slot, or one item/`#tag`; removed items are destroyed like `/clear`, unequipped into the inventory, or dropped · **extra trinket slots** — grant this player more (or fewer) copies of a slot, persistently; keyed, so re-running the dialog replaces the bonus instead of stacking it |
+| [Dungeon Difficulty](https://modrinth.com/mod/dungeon-difficulty) | — | no types of its own: the vanilla **give item** action grows a *power level* field, scaling the given item exactly like the mod's own loot |
+| [EMI](https://modrinth.com/mod/emi) | — | item-picker side panels and drag & drop into any item field · EMI keeps its item pages out from under a pinned dialog (exclusion area) |
+| BusyLib | player busy / free — overall or for one reason (`duels_ld:duel`, `arenas_ld:dungeon`, …) | — |
+
+> NeoForge: the core mod and every MultiLoader integration above (Pufferfish's Skills, FTB Quests, Spell
+> Engine, Waystones, Dungeon Difficulty, BusyLib) work on both loaders — the compat is compiled once in the
+> shared common module, and the spell-book check knows both slot systems (Trinkets on Fabric, Curios on
+> NeoForge). Fabric-only remain: **Economy_LD** (the mod itself has no NeoForge build), **Trinkets**
+> (Fabric-only by nature — a Curios integration would be its NeoForge sibling) and the **EMI**
+> item-picker integration.
+
+FTB Quests also gets a **task**: *Talk to NPC* (`npcs_ld:talk_to_npc`), completed when the player starts a
+conversation whose dialog id and/or NPC name match — leave either empty for "any". Quest objects are picked
+from the loaded quest book by title and stored by FTB's hex code.
+
+Fields that take several ids (the spell lists) open a **multi-select picker**: a searchable checkbox list,
+with what is already picked pinned to the top and shown by name.
+
+Spell Power and any other attribute-based mod need no compat at all: the vanilla **attribute value**
+condition reads any registered attribute.
+
+**Example:** [`docs/examples/compat`](docs/examples/compat) is a third datapack — a *Mentor* NPC that teaches
+a spell you lack (and pays a quarter-level of skill XP for it), hands out a skill point when you have none
+left, and turns in an FTB quest then opens the book on the next one. It needs all three mods; the FTB codes in
+it are placeholders to swap for your own. A dialog that uses a type from a mod you do not have is skipped at
+load with a log line, so the other examples are unaffected.
+
+```
+/npcs_ld npc spawn preset npcs_ld_example_compat:mentor
+```
+
+For your own mod, the same hooks are public — `DialogEvents` (conversation started / ended),
+`Forms.group`, `SuggestionPicker.register` — see [`API.md`](API.md).
+
+## License / credits
+
+Pose editor UX inspired by [Easy NPC](https://github.com/MarkusBordihn/BOs-Easy-NPC) (MIT).

@@ -1,0 +1,70 @@
+{
+  "panel": {
+    "texture": "npcs_ld:textures/gui/themes/holo/panel.png",
+    "insets": 8,
+    "tint": "#FFB8E6FF"
+  },
+  "width": 240,
+  "name": {
+    "color": "#FF6FD3FF",
+    "position": "above",
+    "background": {
+      "texture": "npcs_ld:textures/gui/themes/holo/button_hover.png",
+      "texture_width": 32,
+      "texture_height": 16,
+      "insets": 4
+    },
+    "padding_x": 8,
+    "padding_y": 3
+  },
+  "text": {
+    "color": "#FFEAF6FF",
+    "chars_per_tick": 2
+  },
+  "options": {
+    "layout": "attached",
+    "height": 14,
+    "spacing": 2,
+    "gap": 6,
+    "texture": {
+      "texture": "npcs_ld:textures/gui/themes/holo/button_normal.png",
+      "texture_width": 32,
+      "texture_height": 16,
+      "insets": 4
+    },
+    "hover_texture": {
+      "texture": "npcs_ld:textures/gui/themes/holo/button_hover.png",
+      "texture_width": 32,
+      "texture_height": 16,
+      "insets": 4
+    },
+    "disabled_texture": {
+      "texture": "npcs_ld:textures/gui/themes/holo/button_disabled.png",
+      "texture_width": 32,
+      "texture_height": 16,
+      "insets": 4
+    },
+    "text_color": "#FFEAF6FF",
+    "hover_color": "#FFFFFFFF",
+    "disabled_color": "#FF60707A",
+    "number_prefix": false,
+    "text_indent": 8
+  },
+  "placement": {
+    "mode": "world_anchored"
+  },
+  "bubble": {
+    "fill": "#D9101C26",
+    "stroke": "#FF6FD3FF",
+    "stroke_width": 1,
+    "corner_radius": 2,
+    "max_width": 140,
+    "padding_x": 7,
+    "padding_y": 5,
+    "text_color": "#FFEAF6FF",
+    "tail_width": 8,
+    "tail_height": 5,
+    "world_scale": 0.02,
+    "y_offset": 1.0
+  }
+}

@@ -1,0 +1,54 @@
+package net.ledok.npcsld;
+
+import net.ledok.npcsld.dialog.action.ActionTypes;
+import net.ledok.npcsld.dialog.condition.ConditionTypes;
+import net.ledok.npcsld.dialog.node.NodeTypes;
+import net.ledok.npcsld.npc.NpcsLdEntities;
+import net.ledok.npcsld.npc.NpcsLdItems;
+import net.minecraft.resources.ResourceLocation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Loader-agnostic entry point; each loader module calls {@link #init()}. */
+public final class NpcsLd {
+    public static final String MOD_ID = "npcs_ld";
+    public static final Logger LOGGER = LoggerFactory.getLogger("NPCs_LD");
+
+    private NpcsLd() {}
+
+    public static ResourceLocation id(String path) {
+        return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
+    }
+
+    /** Registers the codec type registries only (no game registries); safe in unit tests. */
+    public static void bootstrapTypes() {
+        NodeTypes.bootstrap();
+        ConditionTypes.bootstrap();
+        ActionTypes.bootstrap();
+    }
+
+    public static void init() {
+        bootstrapTypes();
+        // Compat with other MultiLoader mods lives in common (loader-specific compat is in each loader
+        // module). The class is only loaded inside its guard, so a missing mod never trips classloading.
+        var platform = net.ledok.vectorlib.platform.Services.PLATFORM;
+        if (platform.isModLoaded("busylib"))
+            new net.ledok.npcsld.compat.busylib.BusyLibCompat().register();
+        if (platform.isModLoaded("puffish_skills"))
+            new net.ledok.npcsld.compat.puffish.PuffishCompat().register();
+        if (platform.isModLoaded("ftbquests"))
+            new net.ledok.npcsld.compat.ftbquests.FtbQuestsCompat().register();
+        if (platform.isModLoaded("spell_engine"))
+            new net.ledok.npcsld.compat.spellengine.SpellEngineCompat().register();
+        if (platform.isModLoaded("waystones"))
+            new net.ledok.npcsld.compat.waystones.WaystonesCompat().register();
+        if (platform.isModLoaded("dungeon_difficulty"))
+            new net.ledok.npcsld.compat.dungeondifficulty.DungeonDifficultyCompat().register();
+        if (platform.isModLoaded("openpartiesandclaims"))
+            new net.ledok.npcsld.compat.openpac.OpenPacCompat().register();
+        NpcsLdEntities.register();
+        NpcsLdItems.register();
+        LOGGER.info("NPCs_LD initialized: {} node types, {} condition types, {} action types",
+                NodeTypes.all().size(), ConditionTypes.all().size(), ActionTypes.all().size());
+    }
+}

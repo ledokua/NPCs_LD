@@ -1,0 +1,6 @@
+{
+  "npcs_ld.example_farmer.quest_intro": "Bless you. Bring me eight carrots and I'll make it worth your while — my old crop rows out back still grow some.",
+  "npcs_ld.example_farmer.go_farm": "Off you go — pick carrots from the field. I'll keep count up here.",
+  "npcs_ld.example_farmer.progress": "Carrots picked",
+  "npcs_ld.example_farmer.picked_enough": "That's plenty! Bring them back to me."
+}

@@ -1,0 +1,55 @@
+package net.ledok.npcsld.util;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import net.ledok.npcsld.NpcsLd;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+/**
+ * The config / world folders every local registry reads: JSON files named by their path under the folder.
+ * One implementation so dialogs, presets, styles and poses cannot disagree about subfolders or separators.
+ */
+public final class LocalFiles {
+    private LocalFiles() {}
+
+    /**
+     * Every {@code *.json} under {@code dir}, sorted, keyed by its path relative to {@code dir} without the
+     * extension and with {@code /} separators — {@code quests/mayor.json} → {@code quests/mayor}.
+     * A missing folder is simply empty.
+     */
+    public static Map<String, Path> scanJson(Path dir, boolean recursive) {
+        Map<String, Path> out = new LinkedHashMap<>();
+        if (dir == null || !Files.isDirectory(dir)) return out;
+        try (Stream<Path> s = recursive ? Files.walk(dir) : Files.list(dir)) {
+            s.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".json")).sorted().forEach(p -> {
+                String rel = dir.relativize(p).toString().replace('\\', '/');
+                out.put(rel.substring(0, rel.length() - ".json".length()), p);
+            });
+        } catch (IOException e) {
+            NpcsLd.LOGGER.error("Failed to scan {}", dir, e);
+        }
+        return out;
+    }
+
+    /** Parse a hand-edited file leniently (comments, trailing commas, unquoted keys); logs and empties on failure. */
+    public static Optional<JsonElement> readLenient(Path file) {
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            JsonReader jr = new JsonReader(reader);
+            jr.setLenient(true);
+            return Optional.of(JsonParser.parseReader(jr));
+        } catch (IOException | RuntimeException e) {
+            NpcsLd.LOGGER.error("Failed to read {}", file, e);
+            return Optional.empty();
+        }
+    }
+}

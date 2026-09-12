@@ -1,0 +1,87 @@
+// NeoForge glue: @Mod entrypoints, deferred registration, payload/reload/lifecycle event bridging.
+plugins {
+    id 'net.neoforged.moddev'
+    id 'com.modrinth.minotaur'
+}
+
+repositories {
+    // libs/VectorLib-neoforge-<version>.jar resolves as net.ledok:VectorLib-neoforge:<version> (jarJar needs coordinates).
+    flatDir { dirs rootProject.file('libs') }
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-neoforge"
+}
+
+def commonSourceSet = project(':common').sourceSets.main
+
+neoForge {
+    version = rootProject.neoforge_version
+
+    runs {
+        client {
+            client()
+            gameDirectory = project.file('run')
+        }
+        server {
+            server()
+            gameDirectory = project.file('run-server')
+        }
+    }
+
+    mods {
+        npcs_ld {
+            sourceSet sourceSets.main
+            sourceSet commonSourceSet
+        }
+    }
+}
+
+dependencies {
+    compileOnly project(path: ':common', configuration: 'namedElements')
+    // Dev runtime classpath (FML finds mod jars on it) + jar-in-jar for the release jar. NeoForge dedupes by
+    // version if VectorLib is also installed standalone.
+    jarJar(implementation("net.ledok:VectorLib-neoforge:${rootProject.vectorlib_min_version}"))
+}
+
+processResources {
+    from commonSourceSet.resources
+    inputs.property "version", project.version
+    inputs.property "vectorlib_min_version", rootProject.vectorlib_min_version
+    filteringCharset "UTF-8"
+    filesMatching("META-INF/neoforge.mods.toml") {
+        expand "version": project.version,
+                "minecraft_version": rootProject.minecraft_version,
+                "neoforge_version": rootProject.neoforge_version,
+                "vectorlib_version": rootProject.vectorlib_min_version
+    }
+}
+
+jar {
+    from commonSourceSet.output.classesDirs
+    from(rootProject.file("LICENSE.txt")) { rename { "${it}_${rootProject.archives_base_name}" } }
+}
+
+sourcesJar {
+    from commonSourceSet.allSource
+}
+
+// `MODRINTH_TOKEN=... ./gradlew :neoforge:modrinth` uploads the jar. Never run by `build`.
+modrinth {
+    token = System.getenv("MODRINTH_TOKEN") ?: ""
+    projectId = rootProject.modrinth_id
+    versionNumber = project.version
+    versionName = "NPCs_LD ${project.version} for NeoForge ${rootProject.minecraft_version}"
+    versionType = project.version.toString().contains("-") ? "beta" : "release"
+    uploadFile = jar
+    gameVersions = [rootProject.minecraft_version]
+    loaders = ["neoforge"]
+    dependencies {
+        optional.project "ftb-quests"
+        optional.project "pufferfishs-skills"
+        optional.project "spell-engine"
+        optional.project "waystones"
+        optional.project "dungeon-difficulty"
+    }
+    changelog = rootProject.file("CHANGELOG.md").exists() ? rootProject.file("CHANGELOG.md").text : ""
+}
