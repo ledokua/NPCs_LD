@@ -17,9 +17,11 @@ import java.util.Optional;
  * "craft a pickaxe" is just an item condition behind this node. With several conditions, {@code mode}
  * decides whether ALL of them have to hold at once or ANY one is enough ("deal damage AND cast a spell").
  * <p>
- * {@code timeoutTicks} of 0 waits forever. While parked, {@code abandonRadius} (blocks from where the
- * conversation started, 0 = off) quietly closes the session of a player who wandered off — the passive
- * safety net for pinned free-walk dialogs, whose overlay has no close button.
+ * {@code timeoutTicks} of 0 (the default) waits forever. While parked, {@code abandonRadius} (blocks from
+ * where the conversation started, 0 = off, the default) quietly closes the session of a player who
+ * wandered off — an opt-in safety net for pinned free-walk dialogs, whose overlay has no close button.
+ * Both default off: a quest step must survive however long the player takes and however far the errand
+ * leads, and a session silently closing mid-quest reads as "my progress randomly reset".
  * <p>
  * {@code showProgress} renders a live progress row on the player's dialog while the wait is parked on a
  * counting condition ("Zombies slain — 3 / 5"), labelled {@code progressLabel} (blank = just the numbers).
@@ -49,8 +51,10 @@ public final class WaitForNode extends GraphNode {
             // Pre-multi-condition graphs stored one condition under this key; always written as "conditions" now.
             Condition.CODEC.optionalFieldOf("condition").forGetter(n -> Optional.<Condition>empty()),
             Mode.CODEC.optionalFieldOf("mode", Mode.ALL).forGetter(WaitForNode::mode),
-            Codec.intRange(0, MAX_TIMEOUT).optionalFieldOf("timeout_ticks", 1200).forGetter(WaitForNode::timeoutTicks),
-            Codec.doubleRange(0, 1024).optionalFieldOf("abandon_radius", 64.0).forGetter(WaitForNode::abandonRadius),
+            // Both default OFF: a quest step must survive however long the player takes and however far
+            // the errand leads. A wait that can silently close mid-quest is opt-in, never a default.
+            Codec.intRange(0, MAX_TIMEOUT).optionalFieldOf("timeout_ticks", 0).forGetter(WaitForNode::timeoutTicks),
+            Codec.doubleRange(0, 1024).optionalFieldOf("abandon_radius", 0.0).forGetter(WaitForNode::abandonRadius),
             Codec.BOOL.optionalFieldOf("show_progress", false).forGetter(WaitForNode::showProgress),
             Codec.STRING.optionalFieldOf("progress_label", "").forGetter(WaitForNode::progressLabel)
     ).apply(i, (common, conditions, legacy, mode, timeout, abandon, show, label) -> new WaitForNode(
@@ -80,7 +84,7 @@ public final class WaitForNode extends GraphNode {
     }
 
     public static WaitForNode of(String id, Condition condition, int timeoutTicks) {
-        return new WaitForNode(Common.of(id), condition, timeoutTicks, 64.0);
+        return new WaitForNode(Common.of(id), condition, timeoutTicks, 0.0);
     }
 
     /** Never null, possibly empty (the validator warns; such a wait can only time out). */

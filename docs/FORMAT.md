@@ -199,8 +199,8 @@ Ports: in `in`; out `next` (single).
 | `conditions` | list of condition objects | no | `[]` |
 | `condition` | single condition object (legacy) | no | — |
 | `mode` | `"all"` \| `"any"` | no | `"all"` |
-| `timeout_ticks` | int 0..72000 | no | `1200` (0 = wait forever) |
-| `abandon_radius` | double 0..1024 | no | `64.0` (0 = off) |
+| `timeout_ticks` | int 0..72000 | no | `0` = wait forever |
+| `abandon_radius` | double 0..1024 | no | `0` = off |
 | `show_progress` | bool | no | `false` |
 | `progress_label` | string | no | `""` |
 

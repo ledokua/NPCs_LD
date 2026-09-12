@@ -11,6 +11,14 @@
   only mean something inside a group, where a pasted pin becomes a new port.
 
 ### Fixes
+- **`wait_for` no longer gives up on its own: `timeout_ticks` and `abandon_radius` both default to 0
+  (off).** They used to default to 60 seconds and 64 blocks, so a "come back and talk to me"
+  (`talked_again`) step silently closed its session the moment the player took longer than a minute or
+  wandered too far — the timeout usually isn't wired, so the next click restarted the dialog from the
+  top, looking like randomly lost progress. A quest step must survive however long the player takes;
+  ending the conversation on time or distance is now something an author turns on deliberately. Files
+  that set either field explicitly (the bundled tutorial does) behave exactly as before; files that
+  relied on the old implicit values now wait forever.
 - **Dialogs are sized to the window, not to the GUI scale.** A style's `placement.scale` now reads as
   "this big at GUI scale 2 on a 1080p window" and the panel keeps that fraction of the screen at any
   other GUI scale or resolution — it used to follow the GUI scale like the hotbar, ballooning over

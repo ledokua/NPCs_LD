@@ -88,7 +88,7 @@ public final class NodeFactory {
         if (type == NodeTypes.ACTION) return ActionNode.of(model.freshId("action")).withPos(pos);
         if (type == NodeTypes.GATE) return GateNode.of(model.freshId("gate"), GateNode.Mode.AND).withPos(pos);
         if (type == NodeTypes.WAIT) return net.ledok.npcsld.dialog.node.WaitNode.of(model.freshId("wait"), 20).withPos(pos);
-        if (type == NodeTypes.WAIT_FOR) return net.ledok.npcsld.dialog.node.WaitForNode.of(model.freshId("wait_for"), FlagCondition.isSet("flag"), 1200).withPos(pos);
+        if (type == NodeTypes.WAIT_FOR) return net.ledok.npcsld.dialog.node.WaitForNode.of(model.freshId("wait_for"), FlagCondition.isSet("flag"), 0).withPos(pos);
         if (type == NodeTypes.RANDOM) return net.ledok.npcsld.dialog.node.RandomNode.of(model.freshId("random")).withPos(pos);
         if (type == NodeTypes.SPLIT) return net.ledok.npcsld.dialog.node.SplitNode.of(model.freshId("split")).withPos(pos);
         if (type == NodeTypes.MERGE) return net.ledok.npcsld.dialog.node.MergeNode.of(model.freshId("merge")).withPos(pos);

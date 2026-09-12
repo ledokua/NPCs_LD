@@ -106,7 +106,7 @@ the game", so there the overlay dims underneath it like the rest of the HUD inst
 buttons — and it stays underneath everything Esc leads to (settings, controls, resource packs) until
 you are back in the game. Clicks and keys all go to the game, so a pinned line must carry
 `auto_continue` or lead into a Wait For; the validator reminds you. There is no leash and no close button
-either: walking out on one is handled server-side by the Wait For's *abandon radius* below.
+either: if walking out should end it, set the Wait For's *abandon radius* below.
 
 A Dialog node can also **continue by itself** after N ticks (`auto_continue`, 20 ticks = 1s). The count
 starts once the text has finished typing, and only runs while there is no option the player could pick —
@@ -134,9 +134,11 @@ the validator reminds you about.
 - A condition that is **already true when the flow arrives** passes straight through (unless this walk just
   showed a line — then the parked wait's first poll, a few ticks later, catches it), so linear wirings
   don't miss early completions either.
-- Its **abandon radius** (blocks from where the conversation started, default 64, 0 = off) quietly closes
-  the session of a player who wandered off mid-quest — the safety net for pinned overlays, which have no
-  close button. For a custom "hey, come back!" branch instead, poll the **distance to the NPC** condition
+- Its **abandon radius** (blocks from where the conversation started, 0 = off) quietly closes the
+  session of a player who wandered off mid-quest — an opt-in safety net for pinned overlays, which have
+  no close button. It and `timeout_ticks` both **default to off**: a quest step must survive however long
+  the player takes and however far the errand leads, so a wait that can end the conversation on its own is
+  something you turn on deliberately (and the validator reminds you to wire `timeout` when you do). For a custom "hey, come back!" branch instead, poll the **distance to the NPC** condition
   yourself (a `min`/`max` band: "within 8", "beyond 10", or both).
 - **Right-clicking the NPC again while a Wait For is parked does not restart the dialog** — it raises the
   **talked to the NPC again** condition instead. That is the "come back and talk to me" step: wait for it,

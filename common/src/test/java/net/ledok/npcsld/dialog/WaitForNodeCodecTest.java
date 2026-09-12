@@ -41,7 +41,7 @@ class WaitForNodeCodecTest {
 
     @Test
     void defaultsAreOmittedFromJson() {
-        WaitForNode node = WaitForNode.of("wf", FlagCondition.isSet("done"), 1200); // 1200/64 are the defaults
+        WaitForNode node = WaitForNode.of("wf", FlagCondition.isSet("done"), 0); // 0/0 are the defaults
         JsonObject json = GraphNode.CODEC.encodeStart(JsonOps.INSTANCE, node).getOrThrow().getAsJsonObject();
         assertFalse(json.has("timeout_ticks"));
         assertFalse(json.has("abandon_radius"));
@@ -57,8 +57,9 @@ class WaitForNodeCodecTest {
                 {"type": "npcs_ld:wait_for", "id": "wf",
                  "condition": {"type": "npcs_ld:talked_again"}}""");
         WaitForNode wf = assertInstanceOf(WaitForNode.class, GraphNode.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
-        assertEquals(1200, wf.timeoutTicks());
-        assertEquals(64.0, wf.abandonRadius());
+        // Both default off: a quest step must not silently close on time or distance (see the codec).
+        assertEquals(0, wf.timeoutTicks());
+        assertEquals(0.0, wf.abandonRadius());
         assertEquals(1, wf.conditions().size());
         assertEquals(WaitForNode.Mode.ALL, wf.mode());
     }
