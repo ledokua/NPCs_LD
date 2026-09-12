@@ -18,7 +18,7 @@ public final class DialogPlacements {
         boolean haveNpc = npcEntityId >= 0;
         return switch (p.mode()) {
             case WORLD_ANCHORED -> haveNpc
-                    ? new Placement.WorldAnchored(target, Anchor.BOTTOM_CENTER, p.scale(), p.clampMargin(), false)
+                    ? new Placement.WorldAnchored(target, Anchor.BOTTOM_CENTER, p.scale() * uiFactor(), p.clampMargin(), false)
                     : screen(p);
             case IN_WORLD -> haveNpc
                     ? new Placement.InWorld(target, Anchor.BOTTOM_CENTER, p.worldScale(), true, 0, 0, p.depthTest())
@@ -27,8 +27,21 @@ public final class DialogPlacements {
         };
     }
 
-    static Placement.Screen screen(DialogStyle.Placement p) {
-        return new Placement.Screen(p.screenAnchor(), p.offsetX(), p.offsetY(), p.screenAnchor(), p.scale());
+    /**
+     * Screen-space dialogs are sized to the window, not to the GUI scale: a style's {@code scale} reads
+     * as "this big at GUI scale 2 on a 1080p window" (540 GUI units tall) and the dialog keeps that same
+     * fraction of the screen everywhere else. Plain GUI-unit sizing followed the GUI scale like the
+     * hotbar does — huge over other screens at scale 3+, tiny at scale 1 — and a dialog is prose to
+     * read, not a HUD element. The factor is baked into the placement at creation; the overlay path
+     * ({@code ClientDialogState.tickOverlay}) and {@code DialogScreen.resize} re-derive it live.
+     */
+    public static float uiFactor() {
+        return Minecraft.getInstance().getWindow().getGuiScaledHeight() / 540f;
+    }
+
+    public static Placement.Screen screen(DialogStyle.Placement p) {
+        float f = uiFactor();
+        return new Placement.Screen(p.screenAnchor(), p.offsetX() * f, p.offsetY() * f, p.screenAnchor(), p.scale() * f);
     }
 
     private static Supplier<Vec3> npcTarget(int entityId, Vec3 offset) {

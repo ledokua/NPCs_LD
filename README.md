@@ -355,6 +355,12 @@ carries the dialog panel *and* the speech bubbles:
 }
 ```
 
+Dialog panels are sized to the **window**, not to the GUI scale: `placement.scale` means "this big at
+GUI scale 2 on a 1080p window", and the panel keeps that same fraction of the screen at any other GUI
+scale or resolution. Unlike the hotbar, a dialog is prose to read — it shouldn't balloon over other
+screens at GUI scale 3 or shrink into a stamp at 1. (`world_scale` for `in_world` is in blocks and
+unaffected.)
+
 A `progress` section styles the wait_for progress row (the *show progress* toggle on a Wait For node).
 **Everything it doesn't set is inherited from the option rows** — their texture behind it, their
 `text_color` and `text_shadow` for the label, their `hover_color` as the bar fill — so a style with no

@@ -45,6 +45,19 @@ public final class DialogScreen extends Screen {
         this.placement = placement;
     }
 
+    @Override
+    public void resize(net.minecraft.client.Minecraft mc, int w, int h) {
+        super.resize(mc, w, h);
+        // Dialogs are sized to the window (DialogPlacements.uiFactor); the placement baked that factor at
+        // creation, so a GUI-scale change or window resize mid-line re-derives its scale here.
+        float s = presentation.style().placement().scale() * net.ledok.npcsld.client.dialog.DialogPlacements.uiFactor();
+        placement = switch (placement) {
+            case Placement.Screen p -> p.scale(s);
+            case Placement.WorldAnchored p -> p.scale(s);
+            case Placement.InWorld p -> placement;
+        };
+    }
+
     @Override public boolean isPauseScreen() { return false; }
 
     @Override
@@ -133,7 +146,7 @@ public final class DialogScreen extends Screen {
     /** Where to draw a world-anchored canvas whose anchor has gone: the style's plain screen placement. */
     private float[] fallbackAt(VectorCanvas canvas, float scale) {
         DialogStyle.Placement sp = presentation.style().placement();
-        return new Placement.Screen(sp.screenAnchor(), sp.offsetX(), sp.offsetY(), sp.screenAnchor(), scale)
+        return net.ledok.npcsld.client.dialog.DialogPlacements.screen(sp).scale(scale)
                 .resolve(width, height, canvas.width(), canvas.height());
     }
 

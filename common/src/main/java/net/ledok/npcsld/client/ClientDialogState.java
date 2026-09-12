@@ -118,8 +118,12 @@ public final class ClientDialogState {
             // drops to the HUD layer and dims underneath like the hotbar.
             overlay = CanvasOverlay.show(presentation.canvas(), placement, pinned ? null : new InWorldInput());
             if (pinned) overlay.overScreens(ClientDialogState::drawsOverScreen);
+            lastUiHeight = mc.getWindow().getGuiScaledHeight();
         }
     }
+
+    /** GUI-scaled window height the current overlay's placement was derived from (see {@link #tickOverlay}). */
+    private static int lastUiHeight;
 
     /**
      * Whether a pinned overlay stays above the given screen. Not just {@code !(s instanceof PauseScreen)}:
@@ -230,6 +234,19 @@ public final class ClientDialogState {
         DialogPresentation p = presentation;
         CanvasOverlay.Handle h = overlay;
         if (h == null || p == null) return;
+        // Dialogs are sized to the window (DialogPlacements.uiFactor), and a placement bakes its scale at
+        // creation — so a GUI-scale change or window resize mid-line rebuilds the overlay's placement.
+        int uiH = mc.getWindow().getGuiScaledHeight();
+        if (uiH != lastUiHeight) {
+            lastUiHeight = uiH;
+            if (current != null && !(h.placement() instanceof Placement.InWorld)) {
+                hideOverlay();
+                overlay = h = CanvasOverlay.show(p.canvas(),
+                        DialogPlacements.of(p.style().placement(), current.npcEntityId()),
+                        pinned ? null : new InWorldInput());
+                if (pinned) h.overScreens(ClientDialogState::drawsOverScreen);
+            }
+        }
         p.tick(partialTick);
 
         if (pinned) {
