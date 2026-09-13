@@ -14,6 +14,8 @@ public final class EditorSettings {
     public enum WireStyle { CURVES, DIRECT, SQUARE }
 
     public WireStyle wireStyle = WireStyle.CURVES;
+    /** Color wires by branch: a fan-out's first wire keeps its color, every further wire starts a new one. */
+    public boolean colorWires = true;
     public boolean snapNodes = false;
     public int nodeGridX = 17;
     public int nodeGridY = 17;

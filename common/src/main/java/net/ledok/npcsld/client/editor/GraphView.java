@@ -27,6 +27,8 @@ import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1073,6 +1075,85 @@ public final class GraphView extends CanvasGroup implements Interactive {
         Tessellator.stroke(ctx, grid.contours(), Stroke.of(0x18FFFFFF, 1));
     }
 
+    // ---------------------------------------------------------------- wire chain colors
+
+    /** The base (uncolored) flow wire; also what everything draws in when colored wires are off. */
+    private static final int WIRE_BASE = 0xFFE0E0E0;
+    /**
+     * Branch colors, handed out round-robin as the graph is walked from the entries. Picked to read on
+     * the dark canvas and to stay away from both the amber value wires and the orange entry wire.
+     */
+    private static final int[] WIRE_PALETTE = {
+            0xFF4D8DFF, // blue
+            0xFF6FDD62, // green
+            0xFFFF5FA2, // pink
+            0xFFF2D94E, // yellow
+            0xFF3FD5E0, // cyan
+            0xFFFF7052, // red
+            0xFFB07FFF, // purple
+            0xFF7FE0B8, // mint
+    };
+
+    /** Cache: colors are a pure function of the (immutable) graph, so they live as long as it does. */
+    private @Nullable DialogGraph wireColorGraph;
+    private Map<Edge, Integer> wireColors = Map.of();
+
+    private int wireColor(DialogGraph g, Edge e) {
+        if (!EditorSettings.get().colorWires) return WIRE_BASE;
+        if (wireColorGraph != g) {
+            wireColors = computeWireColors(g);
+            wireColorGraph = g;
+        }
+        return wireColors.getOrDefault(e, WIRE_BASE);
+    }
+
+    /**
+     * Follow-the-branch coloring: an entry target starts on the base color, a node's first outgoing flow
+     * wire keeps the node's color, and every further wire out of it starts the next palette color — the
+     * wire's target inherits it, so each branch stays one readable thread. Walked breadth-first from the
+     * entries (then any node nothing flows into, then leftover cycles), always in stored order, so the
+     * same graph always paints the same and only rewiring reshuffles colors.
+     */
+    private Map<Edge, Integer> computeWireColors(DialogGraph g) {
+        Map<Edge, Integer> colors = new HashMap<>();
+        Map<String, Integer> nodeColor = new HashMap<>();
+        Map<String, List<Edge>> flowOut = new LinkedHashMap<>();
+        Set<String> hasIncoming = new HashSet<>();
+        for (Edge e : g.edges()) {
+            GraphNode from = g.node(e.fromNode());
+            boolean flow = from != null && from.port(e.fromPort(), PortDef.Direction.OUT)
+                    .map(p -> p.kind() == PortDef.Kind.FLOW).orElse(true);
+            if (!flow || g.node(e.toNode()) == null) continue;
+            flowOut.computeIfAbsent(e.fromNode(), k -> new ArrayList<>()).add(e);
+            hasIncoming.add(e.toNode());
+        }
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+        for (EntryEdge en : g.entries()) if (seen.add(en.target())) queue.add(en.target());
+        for (String id : flowOut.keySet()) if (!hasIncoming.contains(id) && seen.add(id)) queue.add(id);
+        int next = 0;
+        Set<String> visited = new HashSet<>();
+        while (true) {
+            while (!queue.isEmpty()) {
+                String id = queue.poll();
+                if (!visited.add(id)) continue;
+                int own = nodeColor.getOrDefault(id, WIRE_BASE);
+                boolean first = true;
+                for (Edge e : flowOut.getOrDefault(id, List.of())) {
+                    int c = first ? own : WIRE_PALETTE[next++ % WIRE_PALETTE.length];
+                    first = false;
+                    colors.put(e, c);
+                    nodeColor.putIfAbsent(e.toNode(), c);
+                    if (!visited.contains(e.toNode())) queue.add(e.toNode());
+                }
+            }
+            // A cycle no root reaches still deserves stable colors: seed it from its first node.
+            String leftover = flowOut.keySet().stream().filter(id -> !visited.contains(id)).findFirst().orElse(null);
+            if (leftover == null) return colors;
+            queue.add(leftover);
+        }
+    }
+
     /** Draws all edges (and the wire being dragged) in world space, under the nodes. */
     private final class WireLayer extends CanvasNode {
         WireLayer() { pickable(false); }
@@ -1085,7 +1166,7 @@ public final class GraphView extends CanvasGroup implements Interactive {
                 if (pts == null) continue;
                 GraphNode from = g.node(e.fromNode());
                 boolean flow = from != null && from.port(e.fromPort(), PortDef.Direction.OUT).map(p -> p.kind() == PortDef.Kind.FLOW).orElse(true);
-                int color = flow ? 0xFFE0E0E0 : 0xFFFFB703;
+                int color = flow ? wireColor(g, e) : 0xFFFFB703;
                 drawWire(ctx, pts, color, 1.5f);
             }
             for (EntryEdge en : g.entries()) {

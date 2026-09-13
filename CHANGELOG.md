@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Editor
+- **Wires are colored by branch.** The path from Entry starts white; wherever a node fans out, the
+  first wire keeps the color it arrived with and every further wire starts the next of eight palette
+  colors, inherited by its whole continuation — each branch becomes one thread the eye can follow.
+  Deterministic (walked from Entry in wire-creation order, so only rewiring reshuffles), purely
+  client-side (nothing in the dialog file; entry and boolean value wires keep their own colors), and
+  a toggle in the editor settings next to the wire style — on by default.
 - **The clipboard carries across dialogs**: copy or cut (new: Ctrl+X, also on the node right-click
   menu) nodes — groups included, with everything inside them — open another dialog and paste. Hand-
   picked node ids survive the trip when they're free in the target; clashes get freshened as before.

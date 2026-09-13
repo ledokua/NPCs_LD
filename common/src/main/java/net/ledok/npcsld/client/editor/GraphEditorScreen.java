@@ -397,7 +397,7 @@ public final class GraphEditorScreen extends CanvasScreen {
     /** Editor preferences: wire style and grid snapping (persisted per client). */
     private void editorSettings() {
         EditorSettings s = EditorSettings.get();
-        float w = Math.min(320, width - 40), h = 200;
+        float w = Math.min(320, width - 40), h = 218;
         var popup = new net.ledok.vectorlib.client.canvas.CanvasGroup();
         float px = (width - w) / 2, py = (height - h) / 2;
         popup.at(px, py);
@@ -411,18 +411,20 @@ public final class GraphEditorScreen extends CanvasScreen {
                 st -> { s.wireStyle = st; s.save(); });
         dd.size(w - 16, 16);
         popup.add(dd).at(8, 36);
+        popup.add(net.ledok.vectorlib.client.canvas.widget.Toggle.of(w - 16, "color wires by branch", s.colorWires,
+                v -> { s.colorWires = v; s.save(); })).at(8, 60);
         popup.add(net.ledok.vectorlib.client.canvas.widget.Toggle.of(w - 16, "snap nodes to grid", s.snapNodes,
-                v -> { s.snapNodes = v; s.save(); })).at(8, 60);
-        snapRow(popup, w, 76, true,
+                v -> { s.snapNodes = v; s.save(); })).at(8, 78);
+        snapRow(popup, w, 94, true,
                 s.nodeGridX, v -> { s.nodeGridX = v; s.save(); },
                 s.nodeGridY, v -> { s.nodeGridY = v; s.save(); });
         popup.add(net.ledok.vectorlib.client.canvas.widget.Toggle.of(w - 16, "snap wire points to grid", s.snapWaypoints,
-                v -> { s.snapWaypoints = v; s.save(); })).at(8, 100);
-        snapRow(popup, w, 116, false,
+                v -> { s.snapWaypoints = v; s.save(); })).at(8, 118);
+        snapRow(popup, w, 134, false,
                 s.waypointGridX, v -> { s.waypointGridX = v; s.save(); },
                 s.waypointGridY, v -> { s.waypointGridY = v; s.save(); });
         popup.add(TextNode.of("Snapping is live while dragging; 'apply' snaps what is already placed.")
-                .at(8, 140).color(0xFF909090).scale(0.75f).maxWidth((int) ((w - 16) / 0.75f)));
+                .at(8, 158).color(0xFF909090).scale(0.75f).maxWidth((int) ((w - 16) / 0.75f)));
         popup.add(Button.of(80, "Done", canvas::closePopups).size(80, 16)).at(w - 88, h - 24);
         canvas.showPopup(null, popup);
     }

@@ -36,8 +36,15 @@ Condition/Gate nodes for conditional starts, and among the passing candidates th
 - **Groups** get their ports from Input/Output pins on the side rails (⊕ adds one, or drop a wire on ⊕).
   Flow pins carry the conversation, value pins carry booleans across the group boundary.
 - The **≡ menu** holds undo/redo, Save / Save as / Load, the **NPC preset** export, settings (wire style:
-  curves / direct / 2D; snap-to-grid with apply-to-existing) and the **Keys** reference — press **Keys** for
-  every mouse and keyboard binding.
+  curves / direct / 2D; colored wires; snap-to-grid with apply-to-existing) and the **Keys** reference —
+  press **Keys** for every mouse and keyboard binding.
+- **Wires are colored by branch** (a toggle in settings, on by default): the path from Entry starts
+  plain white, and wherever a node fans out, its first wire keeps the color it arrived with while every
+  further wire starts the next palette color — which its whole continuation then inherits, so each
+  branch reads as one thread you can follow across the canvas. Colors are assigned walking the graph
+  from Entry in wire-creation order and cycle through eight hues, so a graph always paints the same
+  until you rewire it. Purely visual and per-client: nothing is stored in the dialog file. Entry wires
+  and the amber boolean value wires keep their own colors.
 - Single click selects; **double-click opens** a node's editor (for a group, it opens the group).
 - Dialog and option text supports `&`-colour codes and `&#RRGGBB`, with a rich text editor behind ✎.
 - Broken graphs still load. Problems show as badges on the offending nodes and in the Problems list;
