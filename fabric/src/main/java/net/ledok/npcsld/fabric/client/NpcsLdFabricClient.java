@@ -35,6 +35,8 @@ public final class NpcsLdFabricClient implements ClientModInitializer {
         var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
         if (loader.isModLoaded("economy_ld")) new net.ledok.npcsld.fabric.compat.economy.EconomyLdClient().registerClient();
         if (loader.isModLoaded("trinkets")) new net.ledok.npcsld.fabric.compat.trinkets.TrinketsClient().registerClient();
+        net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.registerKeyBinding(
+                net.ledok.npcsld.client.NpcsLdKeys.TOGGLE_PINNED);
         net.ledok.npcsld.fabric.FabricReload.register(PackType.CLIENT_RESOURCES, NpcsLd.id("dialog_styles"), DialogStyles.get());
         EntityRendererRegistry.register(NpcsLdEntities.npc(), NpcRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.Update.TYPE,

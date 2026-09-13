@@ -365,7 +365,9 @@ Every key string is quoted exactly as the codec declares it.
 
 **Counting conditions** (`CountingCondition`): inside a wait_for the count is snapshotted when the wait arms and passes once `count - baseline >= amount`. Polled every 5 ticks. Outside a wait_for `test()` compares the lifetime total. `show_progress` renders `current / target` for the first counting condition still short.
 
-**Wait-For-only** (`WaitOnlyCondition`): event-fed in-memory counters; `test()` is `false` outside a wait_for (validator warns). Dialog sessions are in-memory, so a wait never spans a server restart.
+**Wait-For-only** (`WaitOnlyCondition`): event-fed in-memory counters; `test()` is `false` outside a wait_for (validator warns).
+
+**Parked waits persist.** A session parked in a `wait` / `wait_for` is written to `world/data/npcs_ld/parked.dat` on disconnect, server stop, or `/npcs_ld dialog pause`, and re-armed on join / `dialog continue`. Counting conditions store their *completed amount* (so "3 of 5" survives a restart clearing the in-memory tallies), the remaining `timeout_ticks` freeze while parked, and a record whose graph / group / wait node no longer exists is dropped. Nodes are found again **by id** — renaming ids in an edit orphans in-flight records.
 
 **Client-reported** (`ClientCondition`): `key`, `screen_open`. Shipped to the client inside a wait_for; only one per wait_for (validator ERROR otherwise). Elsewhere always false.
 

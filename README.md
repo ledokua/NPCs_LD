@@ -106,7 +106,10 @@ the game", so there the overlay dims underneath it like the rest of the HUD inst
 buttons — and it stays underneath everything Esc leads to (settings, controls, resource packs) until
 you are back in the game. Clicks and keys all go to the game, so a pinned line must carry
 `auto_continue` or lead into a Wait For; the validator reminds you. There is no leash and no close button
-either: if walking out should end it, set the Wait For's *abandon radius* below.
+either: if walking out should end it, set the Wait For's *abandon radius* below. A player who finds the
+panel in the way can tuck it away with the **hide/show pinned dialog** key (unbound by default — bind it
+in Controls under "NPCs LD"): purely cosmetic, the conversation keeps running underneath, and the panel
+shows itself again the moment a new line arrives.
 
 A Dialog node can also **continue by itself** after N ticks (`auto_continue`, 20 ticks = 1s). The count
 starts once the text has finished typing, and only runs while there is no option the player could pick —
@@ -140,6 +143,13 @@ the validator reminds you about.
   the player takes and however far the errand leads, so a wait that can end the conversation on its own is
   something you turn on deliberately (and the validator reminds you to wire `timeout` when you do). For a custom "hey, come back!" branch instead, poll the **distance to the NPC** condition
   yourself (a `min`/`max` band: "within 8", "beyond 10", or both).
+- **A parked wait survives logging out — and server restarts.** The conversation is put away when the
+  player disconnects (or the server stops) and picked back up the moment they rejoin: the pinned line
+  reappears, the wait re-arms, and a counting step resumes at its "3 / 5" rather than zero. Time spent
+  offline does not count against `timeout_ticks`. Only a conversation *parked in a wait* is kept — one
+  quit mid-line simply starts over on the next click, routed by your entry conditions as usual. If the
+  dialog was edited meanwhile and the wait node no longer exists, the record is quietly dropped. Admins
+  can do the same by hand: `/npcs_ld dialog pause`, `continue` and `end` (see [Commands](#commands)).
 - **Right-clicking the NPC again while a Wait For is parked does not restart the dialog** — it raises the
   **talked to the NPC again** condition instead. That is the "come back and talk to me" step: wait for it,
   then continue with a normal `screen` line and the conversation locks the player again. Clicking the NPC
@@ -553,6 +563,9 @@ The **whole `/npcs_ld` tree requires operator level 2**, not just spawning.
 /npcs_ld dialogs dump <id>                   re-encode to the log and check the round trip is stable
 /npcs_ld dialogs reload                      re-read local dialogs and the server lang overrides (config/npcs_ld/lang)
 /npcs_ld editor <id>                         open the dialog editor on any dialog
+/npcs_ld dialog pause [player]               put the conversation away (what a relog does; 'continue' resumes it)
+/npcs_ld dialog continue [player]            pick the parked conversation back up where it stood
+/npcs_ld dialog end [player]                 end the conversation for good, active or parked — the unstick command
 /npcs_ld talk <id> [player]                  start a dialog without an NPC (default: you)
 /npcs_ld flags list [player]                 per-player dialog flags
 /npcs_ld flags set <player> <key> <value…>
@@ -576,6 +589,8 @@ pose values — have no command form: use the NPC editor (or `/data modify entit
 | Styles (this client) | `config/npcs_ld/styles/…` → `config:sub/name` (the style editor saves here) |
 | Poses (client) | `config/npcs_ld/poses/` |
 | Editor settings | `config/npcs_ld/editor.json` |
+| Dialog flags | `<world>/data/npcs_ld/flags.dat` |
+| Parked conversations | `<world>/data/npcs_ld/parked.dat` |
 
 ## Addon API
 

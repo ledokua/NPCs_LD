@@ -85,6 +85,10 @@ public final class NpcsLdNeoForge {
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer player) DialogSessions.onDisconnect(player);
         });
+        // Picks a conversation parked at the last disconnect (or server stop) back up.
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent e) -> {
+            if (e.getEntity() instanceof ServerPlayer player) DialogSessions.onJoin(player);
+        });
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> DialogSessions.tick(e.getServer()));
     }
 

@@ -74,6 +74,19 @@
   chapter; reset goes through FTB's own cascade, so it also clears claimed rewards quest by quest.
 
 ### Free-walk quests
+- **A parked wait survives relogs and server restarts.** A conversation sitting in a Wait / Wait For is
+  put away (`world/data/npcs_ld/parked.dat`) when the player disconnects or the server stops, and picked
+  back up on join: the pinned line reappears, the wait re-arms, counting steps resume at their "3 / 5"
+  (even though the tallies behind some of them are in-memory and restart at zero), and time spent offline
+  does not count against the timeout. A record whose dialog was edited out from under it is dropped
+  quietly. Conversations quit mid-line are not kept — the next click starts over through the entry
+  conditions, as before.
+- **`/npcs_ld dialog pause | continue | end [player]`** — the same parking by hand: `pause` puts the
+  conversation away (any state, a mid-line one included), `continue` restores it exactly where it stood,
+  and `end` kills it for good, active or parked — the unstick command.
+- **A keybind to tuck the pinned panel away** (unbound by default — Controls → "NPCs LD"). Client-side
+  cosmetic only: text keeps typing, `auto_continue` keeps pacing, the server wait keeps watching, and the
+  panel shows itself again when a new line arrives.
 - **`pinned` presentation**: the dialog hovers at a fixed HUD spot (bundled `npcs_ld:pinned` style:
   mid-right) while the player moves freely. It takes no input at all and survives other screens opening;
   lines advance via `auto_continue` or a Wait For. The validator flags pinned lines that could dead-end

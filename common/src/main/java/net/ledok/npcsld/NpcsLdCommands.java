@@ -25,6 +25,7 @@ import java.util.List;
  * Server commands. Loader glue registers them.
  * <pre>
  * /npcs_ld dialogs list | validate &lt;id&gt; | dump &lt;id&gt; | reload
+ * /npcs_ld dialog pause|continue|end [player]   park / resume / kill a conversation
  * /npcs_ld talk &lt;id&gt; [player]          open a dialog without an NPC
  * /npcs_ld flags list|set|clear|reset [player] ...
  * </pre>
@@ -60,6 +61,19 @@ public final class NpcsLdCommands {
                                     EditorServer.open(ctx.getSource().getPlayerOrException(), ResourceLocationArgument.getId(ctx, "id"), null);
                                     return 1;
                                 })))
+                .then(Commands.literal("dialog")
+                        .then(Commands.literal("pause")
+                                .executes(ctx -> dialogPause(ctx.getSource(), ctx.getSource().getPlayerOrException()))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .executes(ctx -> dialogPause(ctx.getSource(), EntityArgument.getPlayer(ctx, "player")))))
+                        .then(Commands.literal("continue")
+                                .executes(ctx -> dialogContinue(ctx.getSource(), ctx.getSource().getPlayerOrException()))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .executes(ctx -> dialogContinue(ctx.getSource(), EntityArgument.getPlayer(ctx, "player")))))
+                        .then(Commands.literal("end")
+                                .executes(ctx -> dialogEnd(ctx.getSource(), ctx.getSource().getPlayerOrException()))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .executes(ctx -> dialogEnd(ctx.getSource(), EntityArgument.getPlayer(ctx, "player"))))))
                 .then(Commands.literal("talk")
                         .then(Commands.argument("id", ResourceLocationArgument.id()).suggests(DIALOG_IDS)
                                 .executes(ctx -> talk(ctx.getSource(), ResourceLocationArgument.getId(ctx, "id"),
@@ -85,6 +99,33 @@ public final class NpcsLdCommands {
                         .then(Commands.literal("reset")
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(ctx -> flagsReset(ctx.getSource(), EntityArgument.getPlayer(ctx, "player")))))));
+    }
+
+    private static int dialogPause(CommandSourceStack src, ServerPlayer player) {
+        if (!DialogSessions.pause(player)) {
+            src.sendFailure(Component.translatable("npcs_ld.cmd.dialog.nothing_active", player.getGameProfile().getName()));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.translatable("npcs_ld.cmd.dialog.paused", player.getGameProfile().getName()), true);
+        return 1;
+    }
+
+    private static int dialogContinue(CommandSourceStack src, ServerPlayer player) {
+        if (!DialogSessions.resumeParked(player)) {
+            src.sendFailure(Component.translatable("npcs_ld.cmd.dialog.nothing_parked", player.getGameProfile().getName()));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.translatable("npcs_ld.cmd.dialog.resumed", player.getGameProfile().getName()), true);
+        return 1;
+    }
+
+    private static int dialogEnd(CommandSourceStack src, ServerPlayer player) {
+        if (!DialogSessions.end(player)) {
+            src.sendFailure(Component.translatable("npcs_ld.cmd.dialog.nothing_to_end", player.getGameProfile().getName()));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.translatable("npcs_ld.cmd.dialog.ended", player.getGameProfile().getName()), true);
+        return 1;
     }
 
     private static int talk(CommandSourceStack src, ResourceLocation id, ServerPlayer player) {

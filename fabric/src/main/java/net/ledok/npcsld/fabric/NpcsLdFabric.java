@@ -121,6 +121,8 @@ public final class NpcsLdFabric implements ModInitializer {
                     }
                 });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> DialogSessions.onDisconnect(handler.getPlayer()));
+        // Picks a conversation parked at the last disconnect (or server stop) back up.
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> DialogSessions.onJoin(handler.getPlayer()));
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(DialogSessions::tick);
     }
 }

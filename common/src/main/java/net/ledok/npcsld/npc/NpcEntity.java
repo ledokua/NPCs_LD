@@ -143,10 +143,11 @@ public class NpcEntity extends PathfinderMob {
         // wait passes or the next line shows (see noteReinteract). A player who can click the NPC at all
         // is in a non-blocking presentation (blocking ones hold a screen), so no restart path is lost;
         // desynced blocking screens close themselves client-side. Matched by UUID: the session holds the
-        // entity instance from when the conversation started, and walking off far enough to unload the
-        // chunk hands the returning player a freshly loaded instance of the same NPC.
+        // entity instance from when the conversation started (none at all right after a restored parked
+        // wait), and walking off far enough to unload the chunk hands the returning player a freshly
+        // loaded instance of the same NPC.
         var existing = net.ledok.npcsld.dialog.runtime.DialogSessions.get(sp);
-        if (existing != null && existing.npc() != null && existing.npc().getUUID().equals(getUUID())) {
+        if (existing != null && existing.isNpc(getUUID())) {
             existing.noteReinteract();
             return InteractionResult.CONSUME;
         }

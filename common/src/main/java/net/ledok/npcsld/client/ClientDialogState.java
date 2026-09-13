@@ -42,6 +42,8 @@ public final class ClientDialogState {
     private static @Nullable net.minecraft.client.multiplayer.ClientLevel dialogLevel;
     /** The player pressed Esc and has not returned to the game yet — pause menu or anything reached from it. */
     private static boolean inPauseChain;
+    /** The pinned panel is tucked away by {@link NpcsLdKeys#TOGGLE_PINNED} until toggled back or a new line arrives. */
+    private static boolean hiddenByPlayer;
 
     private ClientDialogState() {}
 
@@ -74,6 +76,7 @@ public final class ClientDialogState {
         }
         current = payload;
         autoContinued = false;
+        hiddenByPlayer = false; // a new line always shows itself — quest text must not arrive invisibly
         // A new line means the server left whatever wait a client watch belonged to.
         net.ledok.npcsld.client.watch.ClientWatches.clear(payload.sessionId());
         // {key:...} placeholders resolve against this client's own bindings, so at display time.
@@ -124,6 +127,25 @@ public final class ClientDialogState {
 
     /** GUI-scaled window height the current overlay's placement was derived from (see {@link #tickOverlay}). */
     private static int lastUiHeight;
+
+    /** The hide/show keybind. Pinned lines only: every other presentation needs its input or its screen. */
+    private static void togglePinnedHidden() {
+        if (!pinned || current == null || presentation == null) return;
+        hiddenByPlayer = !hiddenByPlayer;
+        if (hiddenByPlayer) hideOverlay();
+        else rebuildOverlay();
+    }
+
+    /** (Re)build the overlay from the current presentation — after unhiding, or a GUI-scale change. */
+    private static void rebuildOverlay() {
+        DialogPresentation p = presentation;
+        if (p == null || current == null) return;
+        hideOverlay();
+        overlay = CanvasOverlay.show(p.canvas(), DialogPlacements.of(p.style().placement(), current.npcEntityId()),
+                pinned ? null : new InWorldInput());
+        if (pinned) overlay.overScreens(ClientDialogState::drawsOverScreen);
+        lastUiHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+    }
 
     /**
      * Whether a pinned overlay stays above the given screen. Not just {@code !(s instanceof PauseScreen)}:
@@ -211,6 +233,8 @@ public final class ClientDialogState {
     /** Overlay canvases need per-frame ticking; called from the HUD render hook. */
     public static void tickOverlay(float partialTick) {
         Minecraft mc = Minecraft.getInstance();
+        // Drained even with no dialog up, so presses queued elsewhere cannot toggle a later one blind.
+        while (NpcsLdKeys.TOGGLE_PINNED.consumeClick()) togglePinnedHidden();
         // No screen at all means the player is back in the game: the Esc chain is over.
         if (mc.screen == null) inPauseChain = false;
         if (dialogLevel != null && mc.level != dialogLevel) {
@@ -233,19 +257,22 @@ public final class ClientDialogState {
         }
         DialogPresentation p = presentation;
         CanvasOverlay.Handle h = overlay;
-        if (h == null || p == null) return;
+        if (p == null) return;
+        if (h == null) {
+            // Hidden with the keybind: the panel is gone but the conversation is not — the text keeps
+            // revealing and auto-continue keeps pacing, so hiding a line can never stall the graph.
+            if (pinned && hiddenByPlayer && current != null) {
+                p.tick(partialTick);
+                tickAutoContinue();
+            }
+            return;
+        }
         // Dialogs are sized to the window (DialogPlacements.uiFactor), and a placement bakes its scale at
         // creation — so a GUI-scale change or window resize mid-line rebuilds the overlay's placement.
-        int uiH = mc.getWindow().getGuiScaledHeight();
-        if (uiH != lastUiHeight) {
-            lastUiHeight = uiH;
-            if (current != null && !(h.placement() instanceof Placement.InWorld)) {
-                hideOverlay();
-                overlay = h = CanvasOverlay.show(p.canvas(),
-                        DialogPlacements.of(p.style().placement(), current.npcEntityId()),
-                        pinned ? null : new InWorldInput());
-                if (pinned) h.overScreens(ClientDialogState::drawsOverScreen);
-            }
+        if (mc.getWindow().getGuiScaledHeight() != lastUiHeight && current != null
+                && !(h.placement() instanceof Placement.InWorld)) {
+            rebuildOverlay();
+            h = overlay;
         }
         p.tick(partialTick);
 
@@ -323,6 +350,7 @@ public final class ClientDialogState {
         presentation = null;
         dialogLevel = null;
         pinned = false;
+        hiddenByPlayer = false;
         net.ledok.npcsld.client.watch.ClientWatches.clearAll();
         hideOverlay();
     }

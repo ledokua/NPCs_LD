@@ -55,7 +55,10 @@ public final class DialogSession {
 
     private final int id;
     private final ServerPlayer player;
-    private final @Nullable Entity npc;
+    /** The live entity, re-resolved from {@link #npcUuid} when a chunk reload swapped the instance. */
+    private @Nullable Entity npc;
+    /** Stable identity of the conversation's NPC; what a re-click and a restored session match on. */
+    private final @Nullable java.util.UUID npcUuid;
     private final ServerDialogContext ctx;
 
     private ResourceLocation graphId;
@@ -88,6 +91,7 @@ public final class DialogSession {
         this.id = id;
         this.player = player;
         this.npc = npc;
+        this.npcUuid = npc != null ? npc.getUUID() : null;
         this.graphId = graphId;
         this.ctx = new ServerDialogContext(this);
         Entity at = npc != null ? npc : player;
@@ -95,9 +99,33 @@ public final class DialogSession {
         this.anchorDim = at.level().dimension();
     }
 
+    /** Rebuilds a parked conversation; the caller follows up with {@link #restoreParked}. */
+    DialogSession(int id, ServerPlayer player, ParkedSessionsData.Parked parked) {
+        this.defaultStyle = parked.style();
+        this.id = id;
+        this.player = player;
+        this.npc = null; // resolved lazily by npc() — the NPC's chunk may not even be loaded yet
+        this.npcUuid = parked.npc().orElse(null);
+        this.graphId = parked.graph();
+        this.ctx = new ServerDialogContext(this);
+        this.anchorPos = parked.anchorPos();
+        this.anchorDim = parked.anchorDim();
+    }
+
     public int id() { return id; }
     public ServerPlayer player() { return player; }
-    public @Nullable Entity npc() { return npc; }
+
+    /** True when {@code entityUuid} is this conversation's NPC — instance changes don't matter. */
+    public boolean isNpc(java.util.UUID entityUuid) { return entityUuid.equals(npcUuid); }
+
+    public @Nullable Entity npc() {
+        if ((npc == null || npc.isRemoved()) && npcUuid != null) {
+            var level = player.serverLevel().getServer().getLevel(anchorDim);
+            Entity fresh = level != null ? level.getEntity(npcUuid) : null;
+            if (fresh != null && !fresh.isRemoved()) npc = fresh;
+        }
+        return npc;
+    }
     public ResourceLocation graphId() { return graphId; }
     public boolean isClosed() { return closed; }
     public @Nullable DialogNode currentNode() { return current; }
@@ -369,7 +397,7 @@ public final class DialogSession {
                     Hop next = advance(w.id(), PortDef.NEXT);
                     if (next != null && !waitClaimed) { // an earlier Split branch may already own the pause
                         waitClaimed = true;
-                        waiting = new WaitState(next, List.of(), net.ledok.npcsld.dialog.node.WaitForNode.Mode.ALL, null,
+                        waiting = new WaitState(w.id(), next, List.of(), net.ledok.npcsld.dialog.node.WaitForNode.Mode.ALL, null,
                                 player.serverLevel().getServer().getTickCount() + w.ticks(), 0, new long[0], List.copyOf(frames), null);
                     }
                     cur = null;
@@ -400,7 +428,7 @@ public final class DialogSession {
                             baselines[ci] = conds.get(ci) instanceof net.ledok.npcsld.dialog.condition.CountingCondition cc
                                     ? cc.count(ctx) : 0;
                         }
-                        waiting = new WaitState(advance(wf.id(), PortDef.TIMEOUT), conds, wf.mode(),
+                        waiting = new WaitState(wf.id(), advance(wf.id(), PortDef.TIMEOUT), conds, wf.mode(),
                                 advance(wf.id(), PortDef.SUCCESS),
                                 wf.timeoutTicks() <= 0 ? Long.MAX_VALUE : now + wf.timeoutTicks(),
                                 wf.abandonRadius(), baselines, List.copyOf(frames), wf);
@@ -416,7 +444,7 @@ public final class DialogSession {
                 }
                 case net.ledok.npcsld.dialog.node.BubbleNode b -> {
                     // An aside: it pops above the NPC's head and the conversation continues at once.
-                    if (npc instanceof net.ledok.npcsld.npc.NpcEntity n) {
+                    if (npc() instanceof net.ledok.npcsld.npc.NpcEntity n) {
                         DialogGraph g = frames.peek().graph();
                         n.broadcastBubble(g, b, b.text(), b.effectiveDuration(), b.range());
                     }
@@ -463,7 +491,7 @@ public final class DialogSession {
      * five from now on, not lifetime. {@code frames} is the frame stack the pause was reached in — a
      * Split branch can arm a wait inside a group another left.
      */
-    private record WaitState(@Nullable Hop next, List<net.ledok.npcsld.dialog.condition.Condition> conditions,
+    private record WaitState(String nodeId, @Nullable Hop next, List<net.ledok.npcsld.dialog.condition.Condition> conditions,
                              net.ledok.npcsld.dialog.node.WaitForNode.Mode mode,
                              @Nullable Hop success, long deadline, double abandonRadius, long[] baselines,
                              List<Frame> frames, @Nullable net.ledok.npcsld.dialog.node.WaitForNode source) {}
@@ -553,6 +581,101 @@ public final class DialogSession {
     private void restoreFrames(List<Frame> snapshot) {
         frames.clear();
         for (int i = snapshot.size() - 1; i >= 0; i--) frames.push(snapshot.get(i));
+    }
+
+    // ---------------------------------------------------------------- parking (relogs, restarts, /dialog pause)
+
+    /**
+     * The record {@link ParkedSessionsData} stores so this conversation can be picked back up later,
+     * or null when there is nothing to come back to (no wait armed and no line on screen). Counting
+     * conditions store their completed amount rather than the raw baseline: the tallies behind some of
+     * them live in memory and start at zero after a restart, and "3 of 5 done" survives that.
+     */
+    @Nullable ParkedSessionsData.Parked snapshotParked() {
+        WaitState w = waiting;
+        List<Frame> stack = w != null ? w.frames() : List.copyOf(frames);
+        if (w == null && current == null) return null;
+        // The frames list is top-of-stack first; the stored path reads root → innermost group.
+        List<String> groups = new ArrayList<>();
+        for (int i = stack.size() - 2; i >= 0; i--) groups.add(stack.get(i).returnNode());
+        long remaining = -1;
+        List<Long> progress = List.of();
+        if (w != null) {
+            long now = player.serverLevel().getServer().getTickCount();
+            if (w.deadline() != Long.MAX_VALUE) remaining = Math.max(0, w.deadline() - now);
+            Long[] done = new Long[w.conditions().size()];
+            for (int ci = 0; ci < done.length; ci++) {
+                long d = 0;
+                if (w.conditions().get(ci) instanceof net.ledok.npcsld.dialog.condition.CountingCondition cc) {
+                    try { d = Math.max(0, cc.count(ctx) - w.baselines()[ci]); } catch (RuntimeException ignored) {}
+                }
+                done[ci] = d;
+            }
+            progress = List.of(done);
+        }
+        return new ParkedSessionsData.Parked(graphId, Optional.ofNullable(npcUuid), defaultStyle, groups,
+                Optional.ofNullable(w != null ? w.nodeId() : null),
+                Optional.ofNullable(current != null ? current.id() : null),
+                remaining, progress, anchorPos, anchorDim);
+    }
+
+    /**
+     * Re-arm a parked conversation on this fresh session: rebuild the frame stack, show the line that
+     * was on screen, and park in the same wait with its timeout and counted progress carried over.
+     * False when the dialog moved on underneath it (graph deleted, group or wait node gone) — the
+     * record is simply dropped then; loading stays permissive, resuming does not.
+     */
+    boolean restoreParked(ParkedSessionsData.Parked parked) {
+        DialogGraph root = DialogManager.get().graph(graphId);
+        if (root == null) return false;
+        frames.clear();
+        frames.push(new Frame(root, null));
+        DialogGraph g = root;
+        for (String gid : parked.groupPath()) {
+            if (!(g.node(gid) instanceof GroupNode grp)) return false;
+            frames.push(new Frame(grp.graph(), gid));
+            g = grp.graph();
+        }
+        GraphNode wait = parked.waitNode().map(g::node).orElse(null);
+        boolean hasWait = wait instanceof net.ledok.npcsld.dialog.node.WaitNode
+                || wait instanceof net.ledok.npcsld.dialog.node.WaitForNode;
+        if (parked.waitNode().isPresent() && !hasWait) return false;
+        // An edited-away line is not fatal while the wait still stands — it just is not shown again.
+        if (parked.lineNode().isPresent() && g.node(parked.lineNode().get()) instanceof DialogNode d) {
+            present(d);
+        } else if (!hasWait) {
+            return false; // nothing to show and nothing to wait for
+        }
+        long now = player.serverLevel().getServer().getTickCount();
+        switch (wait) {
+            case net.ledok.npcsld.dialog.node.WaitForNode wf -> {
+                List<net.ledok.npcsld.dialog.condition.Condition> conds = wf.conditions();
+                // A condition list edited under the record restarts its counts from zero.
+                List<Long> progress = parked.progress().size() == conds.size() ? parked.progress() : List.of();
+                long[] baselines = new long[conds.size()];
+                for (int ci = 0; ci < conds.size(); ci++) {
+                    if (!(conds.get(ci) instanceof net.ledok.npcsld.dialog.condition.CountingCondition cc)) continue;
+                    long count = 0;
+                    try { count = cc.count(ctx); } catch (RuntimeException ignored) {}
+                    baselines[ci] = count - (progress.isEmpty() ? 0 : progress.get(ci));
+                }
+                waiting = new WaitState(wf.id(), advance(wf.id(), PortDef.TIMEOUT), conds, wf.mode(),
+                        advance(wf.id(), PortDef.SUCCESS),
+                        parked.remainingTicks() < 0 ? Long.MAX_VALUE : now + Math.max(1, parked.remainingTicks()),
+                        wf.abandonRadius(), baselines, List.copyOf(frames), wf);
+                conds.stream().filter(c -> c instanceof net.ledok.npcsld.dialog.condition.ClientCondition)
+                        .findFirst().ifPresent(this::startClientWatch);
+                lastProgressSent = -1;
+                lastProgressIndex = -1;
+                sendProgress(waiting);
+            }
+            case net.ledok.npcsld.dialog.node.WaitNode w -> waiting = new WaitState(w.id(),
+                    advance(w.id(), PortDef.NEXT), List.of(), net.ledok.npcsld.dialog.node.WaitForNode.Mode.ALL, null,
+                    now + Math.max(1, parked.remainingTicks() < 0 ? w.ticks() : parked.remainingTicks()),
+                    0, new long[0], List.copyOf(frames), null);
+            case null, default -> {} // line-only pause: the shown line's options/continue drive on from here
+        }
+        return true;
     }
 
     /**
@@ -668,6 +791,7 @@ public final class DialogSession {
         offered = List.copyOf(list);
         canContinue = offered.stream().noneMatch(Offered::enabled);
 
+        Entity npc = npc(); // re-resolved: a restored or long-parked conversation may hold a stale instance
         List<DialogPayloads.OptionView> views = new ArrayList<>();
         for (int i = 0; i < offered.size(); i++) {
             views.add(new DialogPayloads.OptionView(i, Placeholders.apply(offered.get(i).node().text(), player, npc), offered.get(i).enabled()));
