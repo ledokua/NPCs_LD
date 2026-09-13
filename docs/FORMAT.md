@@ -2,7 +2,9 @@
 
 Generated from the codecs and commands in `common/` and `fabric/` (not from the README), Sept 2026, and
 updated for the 12 Sep 2026 fix pass (`docs/ISSUES-2026-09-12.md`, section A). Keep it in sync with the
-code: when a codec field, default or validation changes, change it here too.
+code: when a codec field, default or validation changes, change it here too. `FormatDocTest` enforces the
+skeleton — vanilla type ids both ways and every codec field key named in its section — so a missing type
+or field fails the build; defaults, ranges and prose remain on the author's honor.
 
 Three parts: dialog graph format, condition/action types, NPC presets & commands.
 

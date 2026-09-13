@@ -7,7 +7,8 @@ modpack; sibling repos `../VectorLib` (UI/canvas lib, jars copied into `libs/`) 
 ## Read first
 - `README.md` — user-facing docs; keep it accurate when behaviour changes.
 - `docs/FORMAT.md` — generated hand-authoring reference for every node / condition / action / preset key
-  and its defaults. Update it when you change a codec (field, default, validation).
+  and its defaults. Update it when you change a codec (field, default, validation); `FormatDocTest`
+  fails the build when a vanilla type or codec field key is missing from it (defaults/prose stay manual).
 - `docs/ISSUES-2026-09-12.md` — audit of README-vs-code gaps; section A has a status block, section B
   (README gaps) is still open.
 - `CHANGELOG.md` — add an entry under `## Unreleased` for every behaviour change, in the existing style.
