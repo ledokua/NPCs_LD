@@ -46,6 +46,9 @@ Condition/Gate nodes for conditional starts, and among the passing candidates th
   until you rewire it. Purely visual and per-client: nothing is stored in the dialog file. Entry wires
   and the amber boolean value wires keep their own colors.
 - Single click selects; **double-click opens** a node's editor (for a group, it opens the group).
+- **The clipboard carries across dialogs**: copy or cut nodes (groups with everything inside them
+  included), load another dialog, and Ctrl+V pastes them under the cursor — hand-picked node ids
+  survive when they're free in the target. Ctrl+D duplicates next to the original.
 - Dialog and option text supports `&`-colour codes and `&#RRGGBB`, with a rich text editor behind ✎.
 - Broken graphs still load. Problems show as badges on the offending nodes and in the Problems list;
   errors block saving, warnings do not.
@@ -170,16 +173,16 @@ the validator reminds you about.
 - The conditions built for these steps: **screen / menu open** (any container screen, or one menu id —
   `minecraft:crafting` is the crafting table), **using item** (holding right-click: drawing a bow, blocking,
   eating; optionally a specific item/`#tag` held for at least N ticks), **talked to the NPC again**,
-  **distance to the NPC**, and the counting pair **broke blocks** / **killed entities** — an id or a
-  `#tag` (`#minecraft:logs`, `#minecraft:skeletons`) plus an amount, read from the vanilla statistics. In a
+  **distance to the NPC**, and the counting trio **broke blocks** / **killed entities** / **used items** —
+  an id or a `#tag` (`#minecraft:logs`, `#minecraft:skeletons`) plus an amount, read from the vanilla statistics. In a
   Wait For they count **from the moment the wait starts** ("now break 5 logs"); in a plain Condition node
   they check the lifetime total ("has ever mined stone"). Creative-mode breaks don't increment the block
   statistic. Plus everything that already existed (*item in inventory* covers "craft a pickaxe").
 
 - **Show progress** (a toggle on the Wait For node, off by default) draws a live progress row under the
   player's dialog while the wait runs — an optional label ("Zombies slain"), a thin bar, and "3 / 5"
-  updating as they get there. It works with any counting condition (broke blocks, killed entities, dealt
-  damage, spells cast, items bought); conditions with nothing to count show nothing. The row appears the
+  updating as they get there. It works with any counting condition (broke blocks, killed entities, used
+  items, dealt damage, spells cast, items bought); conditions with nothing to count show nothing. The row appears the
   moment the wait arms and vanishes with the next line.
 
 The bundled dialog **`npcs_ld:tutorial_pickaxe`** is a complete worked example — an NPC that teaches
@@ -237,6 +240,7 @@ Used by Condition nodes, by option gating, and by a Bubble's `visible` input.
 | biome | the player's biome |
 | dimension | the player's dimension |
 | scoreboard value | a scoreboard objective within a band (a missing score counts as 0) |
+| attribute value | any registered attribute (`minecraft:generic.max_health`, Spell Power's, …) within a `min`/`max` band |
 | is talking to NPC | whether the player has a conversation open — *this* NPC or *any* |
 | screen / menu open | a container screen is open — any, or one menu id (`minecraft:crafting`, …) |
 | using item | actively using an item (holding RMB) — any or one item/`#tag`, for at least N ticks |
@@ -244,6 +248,7 @@ Used by Condition nodes, by option gating, and by a Bubble's `visible` input.
 | distance to the NPC | blocks to the NPC (or the conversation's start), as a `min`/`max` band |
 | broke blocks | N of a block or `#tag`, from vanilla stats — since the wait started, or lifetime elsewhere |
 | killed entities | N of an entity type or `#tag`, from vanilla stats — since the wait started, or lifetime elsewhere |
+| used items | N uses of an item or `#tag` (eaten, drunk, right-click used), from vanilla stats — since the wait started, or lifetime elsewhere |
 | dealt damage | N HP of damage (after armor) to anything, an entity type/`#tag`, or `minecraft:player` — **Wait For only**, counted from when the wait starts |
 | key pressed / held (client) | a key mapping's bound key is pressed or held — [client-reported](#client-reported-conditions-and-keys), Wait For only |
 | screen open (client) | a screen is open on the client — any, an alias, or a class — [client-reported](#client-reported-conditions-and-keys), Wait For only |
@@ -490,11 +495,13 @@ So `holo` → anchor `center_right`, drag it in from the edge, save as `holo_rig
 seconds' work. The saved file is a **complete style**, not a diff against its base — drop it into a
 resource pack under `assets/<ns>/npc_styles/` unchanged and it becomes `<ns>:holo_right_middle_screen`.
 
-**Other screen sizes.** A position is an anchor plus an offset in GUI pixels. The anchor is what travels:
-`center_right` is the right edge on every screen, and GUI pixels follow each player's GUI Scale, so the
-panel keeps its size relative to their text. The offset does *not* scale — so when you release a drag, the
-editor re-expresses the spot as the **nearest anchor plus a small offset**. A panel dragged into a corner is
-saved anchored to that corner, and stays there on a smaller screen instead of falling off it.
+**Other screen sizes.** A position is an anchor plus an offset. The anchor is what travels:
+`center_right` is the right edge on every screen. Size and offset are **window-relative** (see
+[Styles](#styles--one-file-dialogs-and-bubbles)): they mean "this much at GUI scale 2 on a 1080p window",
+and the panel keeps that same fraction of the screen — and its spot — at any resolution or GUI scale.
+When you release a drag, the editor re-expresses the spot as the **nearest anchor plus a small offset**,
+so a panel dragged into a corner is saved anchored to that corner, and stays there on a smaller screen
+instead of falling off it.
 
 Styles are client-side, so a `config:` style is personal: on a server, other players see the default unless
 they have the same file. Ship it in a resource pack for them.
