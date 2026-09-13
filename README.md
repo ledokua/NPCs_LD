@@ -150,6 +150,12 @@ the validator reminds you about.
   quit mid-line simply starts over on the next click, routed by your entry conditions as usual. If the
   dialog was edited meanwhile and the wait node no longer exists, the record is quietly dropped. Admins
   can do the same by hand: `/npcs_ld dialog pause`, `continue` and `end` (see [Commands](#commands)).
+- **Side conversations don't kill the quest either.** Clicking a *different* NPC mid-wait parks the
+  quest step the same way and brings it back the moment that conversation ends — finished, Esc'd or
+  walked away from, the pinned line and its wait return on the next tick. Detours nest (the shopkeeper
+  can have a wait of their own; up to 8 parked at once, oldest dropped) and unwind newest-first, on
+  rejoin too. Starting the *same* dialog fresh instead supersedes its parked copy, so a stale step can
+  never come back later and hand out its rewards twice.
 - **Right-clicking the NPC again while a Wait For is parked does not restart the dialog** — it raises the
   **talked to the NPC again** condition instead. That is the "come back and talk to me" step: wait for it,
   then continue with a normal `screen` line and the conversation locks the player again. Clicking the NPC

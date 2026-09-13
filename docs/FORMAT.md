@@ -367,7 +367,7 @@ Every key string is quoted exactly as the codec declares it.
 
 **Wait-For-only** (`WaitOnlyCondition`): event-fed in-memory counters; `test()` is `false` outside a wait_for (validator warns).
 
-**Parked waits persist.** A session parked in a `wait` / `wait_for` is written to `world/data/npcs_ld/parked.dat` on disconnect, server stop, or `/npcs_ld dialog pause`, and re-armed on join / `dialog continue`. Counting conditions store their *completed amount* (so "3 of 5" survives a restart clearing the in-memory tallies), the remaining `timeout_ticks` freeze while parked, and a record whose graph / group / wait node no longer exists is dropped. Nodes are found again **by id** — renaming ids in an edit orphans in-flight records.
+**Parked waits persist.** A session parked in a `wait` / `wait_for` is written to `world/data/npcs_ld/parked.dat` on disconnect, server stop, `/npcs_ld dialog pause`, or when a different NPC's conversation cuts in — and re-armed on join, on `dialog continue`, or the moment the interrupting conversation ends. Records stack per player (newest resumed first, capped at 8, oldest dropped); a fresh start of a graph drops that graph's parked copies (no double-run of already-satisfied waits). Counting conditions store their *completed amount* (so "3 of 5" survives a restart clearing the in-memory tallies), the remaining `timeout_ticks` freeze while parked, and a record whose graph / group / wait node no longer exists is dropped. Nodes are found again **by id** — renaming ids in an edit orphans in-flight records.
 
 **Client-reported** (`ClientCondition`): `key`, `screen_open`. Shipped to the client inside a wait_for; only one per wait_for (validator ERROR otherwise). Elsewhere always false.
 

@@ -81,6 +81,11 @@
   does not count against the timeout. A record whose dialog was edited out from under it is dropped
   quietly. Conversations quit mid-line are not kept — the next click starts over through the entry
   conditions, as before.
+- **Side conversations no longer kill a quest step.** Clicking a different NPC mid-wait used to replace
+  (and lose) the parked conversation; now the quest is parked like a relog does it and comes back the
+  moment the side conversation ends, however it ends. Detours nest — parked conversations stack per
+  player (up to 8, oldest dropped) and unwind newest-first, on rejoin too. Starting the *same* dialog
+  fresh supersedes its parked copies, so a stale step cannot resurface and re-run its reward actions.
 - **`/npcs_ld dialog pause | continue | end [player]`** — the same parking by hand: `pause` puts the
   conversation away (any state, a mid-line one included), `continue` restores it exactly where it stood,
   and `end` kills it for good, active or parked — the unstick command.

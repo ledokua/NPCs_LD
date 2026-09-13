@@ -180,6 +180,9 @@ public final class DialogSession {
             close();
             return;
         }
+        // A fresh walk of this dialog supersedes any parked copy of it: were the copy to resume later,
+        // an already-satisfied wait would pass at once and re-run actions the fresh walk handed out.
+        ParkedSessionsData.get(player.serverLevel().getServer()).dropGraph(player.getUUID(), graphId);
         graphGeneration++;
         // Everything below points into the graph being abandoned.
         current = null;

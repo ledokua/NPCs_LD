@@ -18,13 +18,27 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class DialogSessions {
     private static final Map<UUID, DialogSession> SESSIONS = new ConcurrentHashMap<>();
     private static final AtomicInteger NEXT_ID = new AtomicInteger(1);
+    /**
+     * Players whose conversation just ended while they kept playing; next tick, the top parked
+     * conversation (a quest step a side chat cut in on, most often) comes back for them. Only a live
+     * close lands here — disconnect, server stop, pause and replacement-by-{@link #open} all pull the
+     * session out of {@link #SESSIONS} first, so {@link #remove} sees nothing to mark.
+     */
+    private static final java.util.Set<UUID> PENDING_RESUME = ConcurrentHashMap.newKeySet();
 
     private DialogSessions() {}
 
-    /** Open a dialog for a player, replacing any active session. */
+    /**
+     * Open a dialog for a player, replacing any active session — but one sitting in a wait is parked
+     * first, not lost: clicking a shopkeeper mid-quest is a detour, and the quest step comes back
+     * (via {@link #remove}'s pending-resume mark) the moment the detour ends.
+     */
     public static DialogSession open(ServerPlayer player, @Nullable Entity npc, ResourceLocation graphId) {
         DialogSession old = SESSIONS.remove(player.getUUID());
-        if (old != null) old.close();
+        if (old != null) {
+            parkWaiting(old);
+            old.close();
+        }
         Optional<ResourceLocation> style = npc instanceof NpcEntity n ? n.data().style() : Optional.empty();
         DialogSession session = new DialogSession(NEXT_ID.getAndIncrement(), player, npc, graphId, style);
         SESSIONS.put(player.getUUID(), session);
@@ -38,20 +52,35 @@ public final class DialogSessions {
     }
 
     static void remove(DialogSession session) {
-        SESSIONS.remove(session.player().getUUID(), session);
+        if (SESSIONS.remove(session.player().getUUID(), session)) {
+            // Deferred a tick rather than resumed here: this runs mid-close(), and the Close payload,
+            // the ended event and the caller's own bookkeeping should all land before a new line does.
+            PENDING_RESUME.add(session.player().getUUID());
+        }
     }
 
     /** Server stopping: park every conversation sitting in a wait, close the rest. */
     public static void closeAll() {
-        for (DialogSession s : SESSIONS.values()) {
+        PENDING_RESUME.clear();
+        for (DialogSession s : java.util.List.copyOf(SESSIONS.values())) {
+            SESSIONS.remove(s.player().getUUID(), s); // out of the map first: shutdown must not auto-resume
             parkWaiting(s);
             s.close();
         }
         SESSIONS.clear();
     }
 
-    /** Server tick: resumes sessions paused on Wait nodes. */
+    /** Server tick: brings parked conversations back after an interruption, resumes sessions in a wait. */
     public static void tick(net.minecraft.server.MinecraftServer server) {
+        if (!PENDING_RESUME.isEmpty()) {
+            for (UUID uuid : java.util.List.copyOf(PENDING_RESUME)) {
+                PENDING_RESUME.remove(uuid);
+                ServerPlayer player = server.getPlayerList().getPlayer(uuid);
+                // A player who left keeps the record for their next join; one already talking again
+                // keeps it for when that conversation ends. resumeParked no-ops on an empty stack.
+                if (player != null && !SESSIONS.containsKey(uuid)) resumeParked(player);
+            }
+        }
         if (SESSIONS.isEmpty()) return;
         long now = server.getTickCount();
         for (DialogSession s : SESSIONS.values()) s.tickWait(now);
@@ -76,12 +105,12 @@ public final class DialogSessions {
         if (store.peek(player.getUUID()) != null) resumeParked(player);
     }
 
-    /** Writes {@code s}'s parked record if it is sitting in a wait; anything else is not worth keeping. */
+    /** Pushes {@code s}'s parked record if it is sitting in a wait; anything else is not worth keeping. */
     private static void parkWaiting(DialogSession s) {
         if (!s.isWaiting()) return;
         ParkedSessionsData.Parked snapshot = s.snapshotParked();
         if (snapshot == null) return;
-        ParkedSessionsData.get(s.player().serverLevel().getServer()).put(s.player().getUUID(), snapshot);
+        ParkedSessionsData.get(s.player().serverLevel().getServer()).push(s.player().getUUID(), snapshot);
     }
 
     // ---------------------------------------------------------------- pause / continue / end
@@ -92,37 +121,45 @@ public final class DialogSessions {
         if (s == null) return false;
         ParkedSessionsData.Parked snapshot = s.snapshotParked();
         if (snapshot == null) return false;
-        ParkedSessionsData.get(player.serverLevel().getServer()).put(player.getUUID(), snapshot);
+        SESSIONS.remove(player.getUUID(), s); // before close(): pausing must not mark a pending resume
+        ParkedSessionsData.get(player.serverLevel().getServer()).push(player.getUUID(), snapshot);
         s.close();
         return true;
     }
 
     /**
-     * {@code /npcs_ld dialog continue} and the join hook: bring the parked conversation back exactly
-     * where it stood. The record is consumed either way — one that no longer fits the dialog (the graph
-     * was edited or deleted meanwhile) is dropped with a log line rather than kept around broken.
+     * {@code /npcs_ld dialog continue}, the join hook and the after-interruption resume: bring the most
+     * recently parked conversation back exactly where it stood. Each record tried is consumed — one that
+     * no longer fits the dialog (the graph was edited or deleted meanwhile) is dropped with a log line
+     * and the next one down gets its turn.
      */
     public static boolean resumeParked(ServerPlayer player) {
-        ParkedSessionsData.Parked parked = ParkedSessionsData.get(player.serverLevel().getServer()).take(player.getUUID());
-        if (parked == null) return false;
+        ParkedSessionsData store = ParkedSessionsData.get(player.serverLevel().getServer());
+        if (store.peek(player.getUUID()) == null) return false;
         DialogSession old = SESSIONS.remove(player.getUUID());
         if (old != null) old.close();
-        DialogSession session = new DialogSession(NEXT_ID.getAndIncrement(), player, parked);
-        if (!session.restoreParked(parked)) {
-            net.ledok.npcsld.NpcsLd.LOGGER.info("Dropping parked conversation {} for {}: the dialog moved on",
-                    parked.graph(), player.getGameProfile().getName());
-            return false;
+        ParkedSessionsData.Parked parked;
+        while ((parked = store.pop(player.getUUID())) != null) {
+            DialogSession session = new DialogSession(NEXT_ID.getAndIncrement(), player, parked);
+            if (!session.restoreParked(parked)) {
+                net.ledok.npcsld.NpcsLd.LOGGER.info("Dropping parked conversation {} for {}: the dialog moved on",
+                        parked.graph(), player.getGameProfile().getName());
+                continue;
+            }
+            SESSIONS.put(player.getUUID(), session);
+            store.dropGraph(player.getUUID(), parked.graph()); // deeper copies of the same quest are stale now
+            net.ledok.npcsld.api.DialogEvents.fireStarted(player, session.npc(), parked.graph());
+            return true;
         }
-        SESSIONS.put(player.getUUID(), session);
-        net.ledok.npcsld.api.DialogEvents.fireStarted(player, session.npc(), parked.graph());
-        return true;
+        return false;
     }
 
-    /** {@code /npcs_ld dialog end}: close the active conversation and delete any parked one. */
+    /** {@code /npcs_ld dialog end}: close the active conversation and delete every parked one. */
     public static boolean end(ServerPlayer player) {
+        // The stack goes first so the close's pending-resume mark finds nothing to bring back.
+        boolean hadParked = ParkedSessionsData.get(player.serverLevel().getServer()).clear(player.getUUID());
         DialogSession s = SESSIONS.get(player.getUUID());
         if (s != null) s.close();
-        boolean hadParked = ParkedSessionsData.get(player.serverLevel().getServer()).remove(player.getUUID());
         return s != null || hadParked;
     }
 
