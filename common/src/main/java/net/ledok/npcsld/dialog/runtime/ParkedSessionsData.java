@@ -45,11 +45,13 @@ public final class ParkedSessionsData extends SavedData {
      * left of the wait's timeout, -1 for "waits forever" — parked time does not count against it.
      * {@code progress} holds each condition's completed amount ("3" of "mine 5 iron"), so counting
      * steps resume where they stood even after a restart cleared the in-memory tallies.
+     * {@code respawnedAway} marks a player who respawned and has not been back inside the wait's abandon
+     * radius since, so a relog or restart does not turn a death into walking away.
      */
     public record Parked(ResourceLocation graph, Optional<UUID> npc, Optional<ResourceLocation> style,
                          List<String> groupPath, Optional<String> waitNode, Optional<String> lineNode,
                          long remainingTicks, List<Long> progress, Vec3 anchorPos,
-                         ResourceKey<Level> anchorDim) {
+                         ResourceKey<Level> anchorDim, boolean respawnedAway) {
         public static final Codec<Parked> CODEC = RecordCodecBuilder.create(i -> i.group(
                 ResourceLocation.CODEC.fieldOf("graph").forGetter(Parked::graph),
                 UUIDUtil.CODEC.optionalFieldOf("npc").forGetter(Parked::npc),
@@ -60,7 +62,8 @@ public final class ParkedSessionsData extends SavedData {
                 Codec.LONG.optionalFieldOf("remaining", -1L).forGetter(Parked::remainingTicks),
                 Codec.LONG.listOf().optionalFieldOf("progress", List.of()).forGetter(Parked::progress),
                 Vec3.CODEC.fieldOf("anchor").forGetter(Parked::anchorPos),
-                Level.RESOURCE_KEY_CODEC.optionalFieldOf("dimension", Level.OVERWORLD).forGetter(Parked::anchorDim)
+                Level.RESOURCE_KEY_CODEC.optionalFieldOf("dimension", Level.OVERWORLD).forGetter(Parked::anchorDim),
+                Codec.BOOL.optionalFieldOf("respawned_away", false).forGetter(Parked::respawnedAway)
         ).apply(i, Parked::new));
     }
 

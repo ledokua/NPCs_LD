@@ -17,10 +17,10 @@ import net.ledok.npcsld.npc.NpcPreset;
 import net.ledok.npcsld.npc.NpcPresets;
 import net.ledok.npcsld.npc.NpcsLdEntities;
 import net.ledok.npcsld.npc.SkinSource;
+import net.ledok.npcsld.util.MarkdownText;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.ComponentArgument;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.network.chat.Component;
@@ -63,10 +63,10 @@ final class NpcCommands {
                                         .executes(ctx -> spawnPreset(ctx.getSource(), NpcPresets.commandName(ResourceLocationArgument.getId(ctx, "preset"))))))
                         .then(Commands.argument("name", StringArgumentType.greedyString())
                                 .executes(ctx -> spawn(ctx.getSource(), NpcData.DEFAULT.withName(
-                                        Component.literal(StringArgumentType.getString(ctx, "name")))))))
+                                        MarkdownText.parse(StringArgumentType.getString(ctx, "name")))))))
                 .then(Commands.literal("set").then(Commands.argument("npc", EntityArgument.entity())
-                        .then(set("name", Commands.argument("value", ComponentArgument.textComponent(registryAccess()))
-                                , ctx -> d -> d.withName(ComponentArgument.getComponent(ctx, "value"))))
+                        .then(set("name", Commands.argument("value", StringArgumentType.greedyString()),
+                                ctx -> d -> d.withName(MarkdownText.parse(StringArgumentType.getString(ctx, "value")))))
                         .then(Commands.literal("skin")
                                 .then(set("default", Commands.argument("value", StringArgumentType.word()).suggests(DEFAULT_SKINS),
                                         ctx -> d -> d.withSkin(new SkinSource.Default(StringArgumentType.getString(ctx, "value")))))
@@ -107,10 +107,6 @@ final class NpcCommands {
                     ctx.getSource().sendSuccess(() -> Component.translatable("npcs_ld.cmd.npc.removed", npc.getName()), true);
                     return 1;
                 })));
-    }
-
-    private static net.minecraft.commands.CommandBuildContext registryAccess() {
-        return CommandBuildContextHolder.CONTEXT;
     }
 
     /** {@code set <field> <value>} leaf. */
@@ -173,10 +169,5 @@ final class NpcCommands {
             ctx.getSource().sendFailure(Component.translatable("npcs_ld.cmd.npc.export_failed", e.getMessage()));
             return 0;
         }
-    }
-
-    /** ComponentArgument needs the registry-aware build context; captured at registration time. */
-    static final class CommandBuildContextHolder {
-        static net.minecraft.commands.CommandBuildContext CONTEXT;
     }
 }

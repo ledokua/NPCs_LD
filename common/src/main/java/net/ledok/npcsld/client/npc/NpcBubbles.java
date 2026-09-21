@@ -39,12 +39,28 @@ public final class NpcBubbles {
         hide(payload.entityId());
 
         DialogStyle.Bubble style = DialogStyles.get().resolve(payload.style().orElse(null)).bubble();
-        var font = mc.font;
+        net.minecraft.network.chat.Component shown = net.ledok.npcsld.client.watch.ClientKeyText.apply(payload.text(), true, style.itemLight(),
+                net.ledok.npcsld.client.dialog.InlineIcons.NpcFace.of(npc)); // {npc_head}: the bubble's own NPC
+        VectorCanvas canvas = canvas(style, shown);
 
-        TextNode text = TextNode.of(payload.text())
+        float lift = style.yOffset();
+        CanvasOverlay.Handle handle = CanvasOverlay.show(canvas, Placement.InWorld.billboard(
+                () -> npc.isRemoved() ? null : npc.position().add(0, npc.getBbHeight() + lift, 0),
+                style.worldScale()).depthTest(!payload.seeThrough()));
+        ACTIVE.put(payload.entityId(), new Bubble(handle, npc, System.currentTimeMillis() + payload.durationTicks() * 50L));
+    }
+
+    /**
+     * A bubble's canvas — body, tail and text — for text the client passes have already run on. Shared with the
+     * editor's text preview, so a bubble previews exactly as it wraps above the NPC.
+     */
+    public static VectorCanvas canvas(DialogStyle.Bubble style, net.minecraft.network.chat.Component shown) {
+        var font = Minecraft.getInstance().font;
+        TextNode text = TextNode.of(shown)
                 .maxWidth((int) style.maxWidth())
                 .scale(style.textScale())
                 .color(style.textColor());
+        // A picture or item on a line of its own is laid out across the wrap width, and the text measures that wide.
         float w = text.width(font) + style.paddingX() * 2;
         float h = text.height(font) + style.paddingY() * 2;
         float tail = Math.max(0, style.tailHeight());
@@ -65,12 +81,7 @@ public final class NpcBubbles {
                     .fill(style.fill()));
         }
         canvas.add(text.at(style.paddingX(), style.paddingY()));
-
-        float lift = style.yOffset();
-        CanvasOverlay.Handle handle = CanvasOverlay.show(canvas, Placement.InWorld.billboard(
-                () -> npc.isRemoved() ? null : npc.position().add(0, npc.getBbHeight() + lift, 0),
-                style.worldScale()).depthTest(!payload.seeThrough()));
-        ACTIVE.put(payload.entityId(), new Bubble(handle, npc, System.currentTimeMillis() + payload.durationTicks() * 50L));
+        return canvas;
     }
 
     public static void hide(int entityId) {

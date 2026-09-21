@@ -24,7 +24,8 @@ import java.util.Optional;
  * leads, and a session silently closing mid-quest reads as "my progress randomly reset".
  * <p>
  * {@code showProgress} renders a live progress row on the player's dialog while the wait is parked on a
- * counting condition ("Zombies slain — 3 / 5"), labelled {@code progressLabel} (blank = just the numbers).
+ * counting condition ("Zombies slain — 3 / 5"), labelled {@code progressLabel} (blank = just the numbers), a
+ * Markdown string ({@link net.ledok.npcsld.util.MarkdownText}) parsed once into {@link #progressLabelText()}.
  * With several counting conditions it shows the first one not yet complete, moving on as each finishes.
  */
 public final class WaitForNode extends GraphNode {
@@ -67,6 +68,7 @@ public final class WaitForNode extends GraphNode {
     private final double abandonRadius;
     private final boolean showProgress;
     private final String progressLabel;
+    private volatile net.minecraft.network.chat.@org.jetbrains.annotations.Nullable Component progressLabelText;
 
     public WaitForNode(Common common, List<Condition> conditions, Mode mode, int timeoutTicks,
                        double abandonRadius, boolean showProgress, String progressLabel) {
@@ -96,8 +98,15 @@ public final class WaitForNode extends GraphNode {
     public double abandonRadius() { return abandonRadius; }
     /** Show a live progress row on the dialog while parked (counting conditions only). */
     public boolean showProgress() { return showProgress; }
-    /** Label above the progress numbers; blank shows just "current / target". */
+    /** Label above the progress numbers, as Markdown; blank shows just "current / target". */
     public String progressLabel() { return progressLabel; }
+
+    /** {@link #progressLabel()} parsed as Markdown, once per node. */
+    public net.minecraft.network.chat.Component progressLabelText() {
+        net.minecraft.network.chat.Component text = progressLabelText;
+        if (text == null) progressLabelText = text = net.ledok.npcsld.util.MarkdownText.parse(progressLabel);
+        return text;
+    }
 
     public WaitForNode withConditions(List<Condition> c) { return new WaitForNode(common, c, mode, timeoutTicks, abandonRadius, showProgress, progressLabel); }
     public WaitForNode withAddedCondition(Condition c) {

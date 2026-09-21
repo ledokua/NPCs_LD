@@ -3,6 +3,7 @@ package net.ledok.npcsld.client.editor;
 import net.ledok.npcsld.menu.ItemPickMenu;
 import net.ledok.vectorlib.client.canvas.CanvasGroup;
 import net.ledok.vectorlib.client.canvas.CanvasInput;
+import net.ledok.vectorlib.client.canvas.CanvasNode;
 import net.ledok.vectorlib.client.canvas.Cursors;
 import net.ledok.vectorlib.client.canvas.Interactive;
 import net.ledok.vectorlib.client.canvas.Shapes;
@@ -10,9 +11,9 @@ import net.ledok.vectorlib.client.canvas.Stroke;
 import net.ledok.vectorlib.client.canvas.TextNode;
 import net.ledok.vectorlib.client.canvas.VectorCanvas;
 import net.ledok.vectorlib.client.canvas.widget.Button;
-import net.ledok.vectorlib.client.canvas.widget.ScrollPanel;
-import net.ledok.vectorlib.client.canvas.widget.Stack;
 import net.ledok.vectorlib.client.canvas.widget.TextField;
+import net.ledok.vectorlib.client.canvas.widget.VirtualList;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,10 +21,13 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -36,27 +40,32 @@ import java.util.function.Consumer;
 public final class ItemPickScreen extends AbstractContainerScreen<ItemPickMenu> {
     private static final float W = 260;
     private static final float CELL = 20;
-    private static final int MAX_RESULTS = 40;
 
     private final @Nullable Screen parent;
     private final Consumer<ResourceLocation> onId;
     private final @Nullable Consumer<ItemStack> onStack;
-    private final @Nullable Consumer<net.minecraft.tags.TagKey<Item>> onTag;
+    private final @Nullable Consumer<TagKey<Item>> onTag;
 
     private final VectorCanvas canvas = VectorCanvas.create(400, 240);
     private final CanvasInput input = new CanvasInput(canvas);
     private final CanvasGroup panel = new CanvasGroup();
-    private final Stack results = Stack.vertical().spacing(2).padding(2);
-    private ScrollPanel scroll;
+    private VirtualList<Row> results;
     private TextField search;
     private float panelH = 240;
+
+    /** A search result; the lowercased search text is worked out once per screen, not per keystroke. */
+    private sealed interface Row permits ItemRow, TagRow {}
+    private record ItemRow(ResourceLocation id, String name, String search) implements Row {}
+    private record TagRow(TagKey<Item> tag, String search) implements Row {}
+    private @Nullable List<ItemRow> itemRows;
+    private @Nullable List<TagRow> tagRows;
 
     public ItemPickScreen(@Nullable Screen parent, Consumer<ResourceLocation> onId, @Nullable Consumer<ItemStack> onStack) {
         this(parent, onId, onStack, null);
     }
 
     public ItemPickScreen(@Nullable Screen parent, Consumer<ResourceLocation> onId, @Nullable Consumer<ItemStack> onStack,
-                          @Nullable Consumer<net.minecraft.tags.TagKey<Item>> onTag) {
+                          @Nullable Consumer<TagKey<Item>> onTag) {
         super(new ItemPickMenu(0, Minecraft.getInstance().player.getInventory()),
                 Minecraft.getInstance().player.getInventory(), Component.literal("Pick an item"));
         this.parent = parent;
@@ -90,8 +99,14 @@ public final class ItemPickScreen extends AbstractContainerScreen<ItemPickMenu> 
         search.hint("search all items…");
         search.size(W - 16, 16);
         panel.add(search).at(8, 22);
-        scroll = new ScrollPanel(W - 16, gridTop() - 56, results);
-        panel.add(scroll).at(8, 42);
+        // The search is focused from the start, so its own hint never shows: tag browsing gets a line of its own.
+        float listTop = 42;
+        if (onTag != null) {
+            panel.add(TextNode.of("§8type # to browse item tags").at(8, 41).scale(0.7f).pickable(false));
+            listTop = 50;
+        }
+        results = new VirtualList<>(W - 16, gridTop() - 14 - listTop, 14, this::resultRow);
+        panel.add(results).at(8, listTop);
         rebuildResults();
 
         panel.add(TextNode.of("your inventory §8(picks carry the item's data · ✱ = has data)").at(8, gridTop() - 10)
@@ -119,43 +134,55 @@ public final class ItemPickScreen extends AbstractContainerScreen<ItemPickMenu> 
         return new float[] { 8 + col * CELL + (W - 16 - 9 * CELL) / 2, gridTop() + row * CELL };
     }
 
+    private CanvasNode resultRow(Row row, int index, float w) {
+        return switch (row) {
+            case ItemRow r -> new Button(w, 13, Component.literal(r.name()), () -> pickId(r.id()))
+                    .align(TextNode.Align.LEFT).secondary(Component.literal(r.id().toString()));
+            case TagRow r -> new Button(w, 13, Component.literal("#" + r.tag().location()).withStyle(ChatFormatting.GOLD), () -> {
+                if (onTag != null) onTag.accept(r.tag());
+                onClose();
+            }).align(TextNode.Align.LEFT);
+        };
+    }
+
+    private List<ItemRow> itemRows() {
+        if (itemRows == null) {
+            List<ItemRow> out = new ArrayList<>();
+            for (Item item : BuiltInRegistries.ITEM) {
+                ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+                String name = item.getDescription().getString();
+                out.add(new ItemRow(id, name, (name + " " + id).toLowerCase(Locale.ROOT)));
+            }
+            itemRows = out;
+        }
+        return itemRows;
+    }
+
+    private List<TagRow> tagRows() {
+        if (tagRows == null) {
+            tagRows = BuiltInRegistries.ITEM.getTagNames()
+                    // Only tags with items: a tag a /reload dropped lingers in the registry, but no item carries it.
+                    .filter(t -> BuiltInRegistries.ITEM.getTag(t).map(set -> set.stream().anyMatch(h -> h.is(t))).orElse(false))
+                    .map(t -> new TagRow(t, t.location().toString()))
+                    .sorted(java.util.Comparator.comparing(TagRow::search))
+                    .toList();
+        }
+        return tagRows;
+    }
+
     private void rebuildResults() {
-        results.clear();
         String q = search.text().trim().toLowerCase(Locale.ROOT);
-        float inner = W - 16 - 10;
-        int shown = 0, total = 0;
+        List<Row> shown = new ArrayList<>();
         if (onTag != null && q.startsWith("#")) { // item tags: type # to browse them
             String tq = q.substring(1);
-            var tags = BuiltInRegistries.ITEM.getTagNames()
-                    .filter(t -> tq.isEmpty() || t.location().toString().contains(tq))
-                    .sorted(java.util.Comparator.comparing(t -> t.location().toString()))
-                    .limit(MAX_RESULTS).toList();
-            for (var tag : tags) {
-                Button b = Button.of(inner, "§6#" + tag.location(), () -> { onTag.accept(tag); onClose(); })
-                        .align(TextNode.Align.LEFT);
-                b.size(inner, 14);
-                results.item(b);
-            }
-            if (tags.isEmpty()) results.item(TextNode.of("§8(no matching item tags)").scale(0.75f));
-            results.layout();
-            if (scroll != null) scroll.scrollTo(0);
-            return;
+            for (TagRow r : tagRows()) if (r.search().contains(tq)) shown.add(r);
+            results.emptyText(Component.literal("(no matching item tags)"));
+        } else {
+            for (ItemRow r : itemRows()) if (q.isEmpty() || r.search().contains(q)) shown.add(r);
+            results.emptyText(Component.literal("(no matching items)"));
         }
-        if (onTag != null && q.isEmpty()) results.item(TextNode.of("§8type # to browse item tags").scale(0.75f));
-        for (Item item : BuiltInRegistries.ITEM) {
-            ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
-            String name = item.getDescription().getString();
-            if (!q.isEmpty() && !name.toLowerCase(Locale.ROOT).contains(q) && !id.toString().contains(q)) continue;
-            total++;
-            if (shown >= MAX_RESULTS) continue;
-            shown++;
-            Button b = Button.of(inner, name + " §8" + id.getPath(), () -> pickId(id)).align(TextNode.Align.LEFT);
-            b.size(inner, 14);
-            results.item(b);
-        }
-        if (total > shown) results.item(TextNode.of("§8…" + (total - shown) + " more — keep typing").scale(0.75f));
-        results.layout();
-        if (scroll != null) scroll.scrollTo(0);
+        results.items(shown);
+        results.scrollTo(0);
     }
 
     private void pickId(ResourceLocation id) {

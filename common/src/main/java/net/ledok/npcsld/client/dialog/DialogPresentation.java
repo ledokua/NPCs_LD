@@ -49,7 +49,9 @@ public final class DialogPresentation {
         this.style = style;
         this.view = view;
         this.canvas = VectorCanvas.create(style.width(), style.minHeight());
-        this.totalChars = ComponentSlicer.length(view.text());
+        String full = view.text().getString();
+        // Codepoints, the unit TextNode.visibleCodepoints reveals by.
+        this.totalChars = full.codePointCount(0, full.length());
         this.revealed = style.body().charsPerTick() <= 0 ? totalChars : 0;
         this.openedAt = gameTime();
         // Instant styles and empty lines are readable from the first frame, so there is no transition to
@@ -69,7 +71,7 @@ public final class DialogPresentation {
 
     public void revealAll() {
         revealed = totalChars;
-        bodyNode.text(view.text());
+        bodyNode.visibleCodepoints(-1);
         if (revealedAt < 0) revealedAt = gameTime();
     }
 
@@ -93,11 +95,12 @@ public final class DialogPresentation {
         float y = pad;
         float nameH = font.lineHeight * nameSpec.scale();
         if (hasName && nameSpec.position() == DialogStyle.NamePosition.INSIDE_TOP) y += nameH + 4;
-        bodyNode = TextNode.of(ComponentSlicer.head(view.text(), revealed)).maxWidth((int) inner)
+        // The whole text is laid out once; the typewriter only raises how much of it is drawn, so lines never
+        // jump or re-wrap as it types, and the panel is as tall as the full text from the start.
+        bodyNode = TextNode.of(view.text()).maxWidth((int) inner)
                 .scale(style.body().scale()).color(style.body().color()).shadow(style.body().shadow())
-                .lineSpacing(style.body().lineSpacing());
-        float bodyH = TextNode.of(view.text()).maxWidth((int) inner).scale(style.body().scale())
-                .lineSpacing(style.body().lineSpacing()).height(font);
+                .lineSpacing(style.body().lineSpacing()).visibleCodepoints(revealed >= totalChars ? -1 : revealed);
+        float bodyH = bodyNode.height(font);
         float bodyTop = y;
         y += bodyH;
         float rowsTop = y + (rowCount > 0 ? opt.gap() : 0);
@@ -222,7 +225,7 @@ public final class DialogPresentation {
             if (target > revealed) {
                 revealed = target;
                 if (revealed >= totalChars) revealedAt = now;
-                bodyNode.text(ComponentSlicer.head(view.text(), revealed));
+                bodyNode.visibleCodepoints(revealed >= totalChars ? -1 : revealed);
                 if (style.body().charSound().isPresent() && elapsed - lastSoundAt >= 2) {
                     lastSoundAt = elapsed;
                     float pitch = Mth.lerp((float) Math.random(), style.body().pitchMin(), style.body().pitchMax());

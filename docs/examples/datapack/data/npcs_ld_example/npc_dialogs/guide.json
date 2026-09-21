@@ -10,9 +10,7 @@
         "y": 0
       },
       "presentation": "in_world",
-      "text": {
-        "text": "Need a hand? Walk with me \u2014 you don't have to stand still for this."
-      },
+      "text": "Need a hand? Walk with me \u2014 you don't have to stand still for this.",
       "comment": "in_world: the player keeps moving and answers by clicking the billboard."
     },
     {
@@ -22,9 +20,7 @@
         "x": 320,
         "y": -60
       },
-      "text": {
-        "text": "Show me around."
-      }
+      "text": "Show me around."
     },
     {
       "id": "opt_bye",
@@ -33,9 +29,7 @@
         "x": 320,
         "y": 60
       },
-      "text": {
-        "text": "Not now."
-      }
+      "text": "Not now."
     },
     {
       "id": "split_gifts",
@@ -92,10 +86,7 @@
       },
       "presentation": "screen",
       "auto_continue": 60,
-      "text": {
-        "text": "Right then. Mind the step.",
-        "italic": true
-      },
+      "text": "*Right then. Mind the step.*",
       "comment": "screen: holds the player still. No options, so auto_continue moves it on by itself after 60 ticks (3s) once the text has finished typing."
     },
     {
@@ -116,9 +107,7 @@
         "y": 40
       },
       "presentation": "screen",
-      "text": {
-        "text": "Off you go."
-      }
+      "text": "Off you go."
     },
     {
       "id": "passive",
@@ -139,10 +128,7 @@
       },
       "range": 24,
       "see_through": false,
-      "text": {
-        "text": "Lost? Ask me.",
-        "italic": true
-      },
+      "text": "*Lost? Ask me.*",
       "comment": "see_through is off, so a wall hides it like anything else."
     },
     {

@@ -38,6 +38,8 @@ public final class NpcsLdFabricClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.registerKeyBinding(
                 net.ledok.npcsld.client.NpcsLdKeys.TOGGLE_PINNED);
         net.ledok.npcsld.fabric.FabricReload.register(PackType.CLIENT_RESOURCES, NpcsLd.id("dialog_styles"), DialogStyles.get());
+        net.ledok.npcsld.fabric.FabricReload.register(PackType.CLIENT_RESOURCES, NpcsLd.id("inline_textures"),
+                net.ledok.npcsld.client.dialog.InlineTextures.RELOAD);
         EntityRendererRegistry.register(NpcsLdEntities.npc(), NpcRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.Update.TYPE,
                 (payload, context) -> ClientDialogState.handleUpdate(payload));
@@ -47,10 +49,14 @@ public final class NpcsLdFabricClient implements ClientModInitializer {
                 (payload, context) -> GraphEditorScreen.onSaveResult(payload));
         ClientPlayNetworking.registerGlobalReceiver(EditorPayloads.DialogList.TYPE,
                 (payload, context) -> GraphEditorScreen.onDialogList(payload));
+        ClientPlayNetworking.registerGlobalReceiver(EditorPayloads.LangTable.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.editor.LangKeys.onTable(payload));
         ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.Close.TYPE,
                 (payload, context) -> ClientDialogState.handleClose(payload));
         ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.NpcBubble.TYPE,
                 (payload, context) -> net.ledok.npcsld.client.npc.NpcBubbles.show(payload));
+        ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.NpcMessage.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.dialog.ClientMessages.show(payload));
         ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.CloseScreen.TYPE,
                 (payload, context) -> ClientDialogState.handleCloseScreen());
         ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.WatchCondition.TYPE,

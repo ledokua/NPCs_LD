@@ -32,7 +32,8 @@ import java.util.stream.Stream;
  * </ul>
  * Keys are matched against each player's own client language, falling back to {@code en_us}. A key the
  * server does not know is sent as an ordinary translatable component instead, so client resource packs
- * still work; when both know it, the server wins. Values may use {@code &}-codes ({@code &6gold &l...}).
+ * still work; when both know it, the server wins. Values are Markdown (see {@link net.ledok.npcsld.util.MarkdownText}),
+ * so one key can hold a whole styled line; {@link #lookupText} parses each value once.
  */
 public final class ServerLang extends SimpleJsonResourceReloadListener {
     public static final String FOLDER = "npc_lang";
@@ -44,6 +45,8 @@ public final class ServerLang extends SimpleJsonResourceReloadListener {
     private volatile Map<String, Map<String, String>> datapack = Map.of();
     private volatile Map<String, Map<String, String>> local = Map.of();
     private volatile @Nullable Path localDir;
+    /** Parsed values, keyed by the value string; cleared whenever a table is reloaded. */
+    private final java.util.concurrent.ConcurrentHashMap<String, net.minecraft.network.chat.Component> parsed = new java.util.concurrent.ConcurrentHashMap<>();
 
     private ServerLang() {
         super(DialogManager.GSON, FOLDER);
@@ -62,6 +65,7 @@ public final class ServerLang extends SimpleJsonResourceReloadListener {
             readInto(out, id.getPath(), json.getAsJsonObject());
         });
         datapack = Map.copyOf(out);
+        parsed.clear();
         if (!out.isEmpty()) NpcsLd.LOGGER.info("Loaded npc_lang tables for {} locale(s) from datapacks", out.size());
     }
 
@@ -93,6 +97,7 @@ public final class ServerLang extends SimpleJsonResourceReloadListener {
             }
         }
         local = Map.copyOf(out);
+        parsed.clear();
         if (!out.isEmpty()) NpcsLd.LOGGER.info("Loaded npc_lang tables for {} locale(s) from {}", out.size(), dir);
     }
 
@@ -130,6 +135,37 @@ public final class ServerLang extends SimpleJsonResourceReloadListener {
             if (value == null) value = value(d, FALLBACK, key);
         }
         return Optional.ofNullable(value);
+    }
+
+    /** {@link #lookup} parsed as Markdown; each distinct value is parsed once until the tables reload. */
+    public Optional<net.minecraft.network.chat.Component> lookupText(ServerPlayer player, String key) {
+        return lookup(player, key).map(v -> parsed.computeIfAbsent(v, net.ledok.npcsld.util.MarkdownText::parse));
+    }
+
+    /**
+     * Every key the server knows, each resolved the way {@link #lookup} resolves it for {@code locale}: the local
+     * folder over datapacks, the locale over en_us. Sorted by key. The editor's {@code {t:}} picker shows this.
+     */
+    public Map<String, String> tableFor(String locale) {
+        Map<String, Map<String, String>> l = local, d = datapack;
+        String loc = locale.toLowerCase(Locale.ROOT);
+        Map<String, String> out = new java.util.TreeMap<>();
+        putAll(out, d, FALLBACK);
+        putAll(out, l, FALLBACK);
+        if (!FALLBACK.equals(loc)) {
+            putAll(out, d, loc);
+            putAll(out, l, loc);
+        }
+        return out;
+    }
+
+    public Map<String, String> tableFor(ServerPlayer player) {
+        return tableFor(player.clientInformation().language());
+    }
+
+    private static void putAll(Map<String, String> out, Map<String, Map<String, String>> tables, String locale) {
+        Map<String, String> t = tables.get(locale);
+        if (t != null) out.putAll(t);
     }
 
     private static @Nullable String value(Map<String, Map<String, String>> tables, String locale, String key) {

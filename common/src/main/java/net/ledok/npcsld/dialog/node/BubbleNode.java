@@ -5,8 +5,8 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.dialog.NodePos;
 import net.ledok.npcsld.dialog.PortDef;
+import net.ledok.npcsld.util.Codecs;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
@@ -27,7 +27,7 @@ public final class BubbleNode extends GraphNode {
 
     public static final MapCodec<BubbleNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),
-            ComponentSerialization.CODEC.fieldOf("text").forGetter(BubbleNode::text),
+            Codecs.TEXT.fieldOf("text").forGetter(BubbleNode::text),
             Codec.intRange(0, 20 * 60 * 5).optionalFieldOf("duration", 0).forGetter(BubbleNode::duration),
             Codec.floatRange(1, 128).optionalFieldOf("range", 32f).forGetter(BubbleNode::range),
             ResourceLocation.CODEC.optionalFieldOf("style").forGetter(BubbleNode::style),

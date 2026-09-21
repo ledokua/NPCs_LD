@@ -1,10 +1,7 @@
 {
   "comment": "Spawn with: /npcs_ld npc spawn preset npcs_ld_example:guide",
   "npc": {
-    "name": {
-      "text": "Guide",
-      "color": "aqua"
-    },
+    "name": "{#55ffff}Guide{/}",
     "name_visible": true,
     "skin": {
       "type": "default",

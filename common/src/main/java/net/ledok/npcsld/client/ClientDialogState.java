@@ -59,6 +59,11 @@ public final class ClientDialogState {
     private static final java.util.ArrayDeque<HistoryLine> history = new java.util.ArrayDeque<>();
     /** viewId of the last line recorded, so a re-sent view is not logged twice. */
     private static int lastHistoryViewId = -1;
+    /** Bumped whenever the history changes, so the log rebuilds its text nodes only then. */
+    private static int historyVersion;
+
+    /** Changes whenever a line is added to or the history is cleared. */
+    public static int historyVersion() { return historyVersion; }
 
     /** Past lines of the current conversation, oldest first. */
     public static java.util.List<HistoryLine> history() { return java.util.List.copyOf(history); }
@@ -66,6 +71,7 @@ public final class ClientDialogState {
     private static void pushHistory(net.minecraft.network.chat.Component speaker,
                                     net.minecraft.network.chat.Component text) {
         history.addLast(new HistoryLine(speaker, text));
+        historyVersion++;
         while (history.size() > HISTORY_MAX) history.removeFirst();
     }
 
@@ -73,22 +79,26 @@ public final class ClientDialogState {
         if (current == null || current.sessionId() != payload.sessionId()) {
             history.clear();
             lastHistoryViewId = -1;
+            historyVersion++;
         }
         current = payload;
         autoContinued = false;
         hiddenByPlayer = false; // a new line always shows itself — quest text must not arrive invisibly
         // A new line means the server left whatever wait a client watch belonged to.
         net.ledok.npcsld.client.watch.ClientWatches.clear(payload.sessionId());
-        // {key:...} placeholders resolve against this client's own bindings, so at display time.
-        DialogPayloads.DialogView view = net.ledok.npcsld.client.watch.ClientKeyText.apply(payload.view());
+        DialogStyle style = DialogStyles.get().resolve(payload.view().style().orElse(null));
+        // Node-level presentation override (screen / world_anchored / in_world).
+        DialogStyle finalStyle = payload.view().presentation().flatMap(DialogStyle.PlacementMode::parse)
+                .map(m -> style.withPlacement(style.placement().withMode(m))).orElse(style);
+        // {key:...} placeholders resolve against this client's own bindings, so at display time; items take the
+        // style's light level, for when the line is drawn in the world.
+        // {npc_head} is this conversation's NPC, taken now and carried in the text, so the history keeps its face.
+        DialogPayloads.DialogView view = net.ledok.npcsld.client.watch.ClientKeyText.apply(payload.view(),
+                finalStyle.placement().itemLight(), npcFace(payload.npcEntityId()));
         if (payload.viewId() != lastHistoryViewId && !view.text().getString().isEmpty()) {
             lastHistoryViewId = payload.viewId();
             pushHistory(view.speaker(), view.text());
         }
-        DialogStyle style = DialogStyles.get().resolve(view.style().orElse(null));
-        // Node-level presentation override (screen / world_anchored / in_world).
-        DialogStyle finalStyle = view.presentation().flatMap(DialogStyle.PlacementMode::parse)
-                .map(m -> style.withPlacement(style.placement().withMode(m))).orElse(style);
         presentation = new DialogPresentation(finalStyle, view);
         Placement placement = DialogPlacements.of(finalStyle.placement(), payload.npcEntityId());
 
@@ -363,16 +373,27 @@ public final class ClientDialogState {
     public static void handleWaitProgress(DialogPayloads.WaitProgress payload) {
         DialogPresentation p = presentation;
         if (p == null || current == null || current.sessionId() != payload.sessionId()) return;
-        p.progress(payload.label(), payload.current(), payload.target());
+        p.progress(net.ledok.npcsld.client.watch.ClientKeyText.apply(payload.label(), false, p.style().placement().itemLight(),
+                        npcFace(current.npcEntityId())),
+                payload.current(), payload.target());
+    }
+
+    /** The face {@code {npc_head}} shows for the conversation's NPC; null when there is none or it isn't loaded here. */
+    private static net.ledok.npcsld.client.dialog.InlineIcons.@org.jetbrains.annotations.Nullable NpcFace npcFace(int npcEntityId) {
+        var level = Minecraft.getInstance().level;
+        return npcEntityId < 0 || level == null ? null
+                : net.ledok.npcsld.client.dialog.InlineIcons.NpcFace.of(level.getEntity(npcEntityId));
     }
 
     public static void choose(int index) {
         if (current == null) return;
         if (index >= 0) {
-            // The player's own picked answer belongs in the history between the NPC's lines.
+            // The player's own picked answer belongs in the history between the NPC's lines, as its option showed it.
             var player = Minecraft.getInstance().player;
             current.view().options().stream().filter(o -> o.index() == index).findFirst().ifPresent(o ->
-                    pushHistory(player != null ? player.getName() : net.minecraft.network.chat.Component.empty(), o.text()));
+                    pushHistory(player != null ? player.getName() : net.minecraft.network.chat.Component.empty(),
+                            net.ledok.npcsld.client.watch.ClientKeyText.apply(o.text(), false,
+                                    net.ledok.npcsld.client.dialog.InlineIcons.DEFAULT_ITEM_LIGHT, npcFace(current.npcEntityId()))));
         }
         DialogNetwork.INSTANCE.sendToServer(new DialogPayloads.Choose(current.sessionId(), current.viewId(), index));
     }

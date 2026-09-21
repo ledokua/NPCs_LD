@@ -38,7 +38,7 @@ import java.util.Optional;
 /**
  * Makes a new dialog style out of an existing one: pick a base, then place and size a live test dialog —
  * drag it, scroll to scale it — and save the result as {@code config:<name>} in
- * {@code config/npcs_ld/styles/}. Colours and textures come from the base; this edits where and how big.
+ * {@code config/npcs_ld/styles/}. Colors and textures come from the base; this edits where and how big.
  * <p>
  * A separate screen rather than a panel inside the editor, because the preview has to be draggable to any
  * edge of the real screen: that is the whole point of it.
@@ -141,7 +141,7 @@ public final class StyleEditorScreen extends CanvasScreen {
 
         stack.item(TextNode.of("Style editor").color(0xFF7DF9FF).shadow(true));
         note("Pick a base, then drag the test dialog where you want it and scroll to size it. "
-                + "Colours and textures stay the base's.");
+                + "Colors and textures stay the base's.");
         stack.gap(2);
 
         List<ResourceLocation> ids = new ArrayList<>(DialogStyles.get().all().keySet());
@@ -179,6 +179,8 @@ public final class StyleEditorScreen extends CanvasScreen {
                 note("A billboard in the world; the player keeps walking and clicks it. Previewed at the screen centre.");
                 slider("world scale (blocks per unit)", 0.005, 0.05, 0.001, placement.worldScale(),
                         v -> setPlacement(placement.withWorldScale(v.floatValue())), v -> String.format(Locale.ROOT, "%.3f", v));
+                slider("item light (0–15; 15 = as bright as on screen)", 0, 15, 1, placement.itemLight(),
+                        v -> setPlacement(placement.withItemLight((int) Math.round(v))), v -> Integer.toString((int) Math.round(v)));
                 heightAboveNpc();
             }
         }

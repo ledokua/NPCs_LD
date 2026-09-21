@@ -3,7 +3,7 @@
   "comment": "Used by NPCs that have no dialog assigned yet.",
   "nodes": [
     { "type": "npcs_ld:dialog", "id": "hello",
-      "text": { "text": "Hello! I don't have anything to say yet. An operator can give me a dialog with /npcs_ld npc set ... dialog <id>.", "color": "gray" } }
+      "text": "{#aaaaaa}Hello! I don't have anything to say yet. An operator can give me a dialog with /npcs_ld npc set ... dialog <id>.{/}" }
   ],
   "entries": [ { "target": "hello" } ]
 }

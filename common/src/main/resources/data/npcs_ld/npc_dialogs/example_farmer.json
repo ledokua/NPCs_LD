@@ -64,10 +64,7 @@
         "x": 0,
         "y": 320
       },
-      "text": {
-        "text": "You found them! Take this, it's the least I can do.",
-        "color": "gold"
-      },
+      "text": "{#ffaa00}You found them! Take this, it's the least I can do.{/}",
       "style": "npcs_ld:holo",
       "comment": "Per-node style override: holo theme, world-anchored"
     },
@@ -262,10 +259,7 @@
         "x": 470,
         "y": 470
       },
-      "text": {
-        "text": "Curse those carrot thieves...",
-        "italic": true
-      }
+      "text": "*Curse those carrot thieves...*"
     },
     {
       "id": "idle_call",
@@ -284,10 +278,7 @@
         "y": 710
       },
       "comment": "Only players who took the quest see this one: the 'visible' input is tested per player.",
-      "text": {
-        "text": "{player}! Found my carrots yet?",
-        "color": "gold"
-      },
+      "text": "{#ffaa00}{player}! Found my carrots yet?{/}",
       "duration": 120,
       "range": 24.0
     },
@@ -334,10 +325,7 @@
         "y": -40
       },
       "comment": "Pinned + no auto_continue: flows straight into the wait, which arms while the line shows. Colored lang-key text.",
-      "text": {
-        "text": "{t:npcs_ld.example_farmer.go_farm}",
-        "color": "green"
-      },
+      "text": "{#55ff55}{t:npcs_ld.example_farmer.go_farm}{/}",
       "presentation": "pinned"
     },
     {
@@ -365,10 +353,7 @@
         "x": 1560,
         "y": -40
       },
-      "text": {
-        "text": "{t:npcs_ld.example_farmer.picked_enough}",
-        "color": "gold"
-      },
+      "text": "{#ffaa00}{t:npcs_ld.example_farmer.picked_enough}{/}",
       "presentation": "pinned",
       "auto_continue": 100
     }

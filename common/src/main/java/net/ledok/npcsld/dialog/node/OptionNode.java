@@ -6,7 +6,6 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.dialog.NodePos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
 
 
 /**
@@ -23,7 +22,7 @@ public final class OptionNode extends GraphNode {
 
     public static final MapCodec<OptionNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),
-            ComponentSerialization.CODEC.fieldOf("text").forGetter(n -> n.text),
+            Codecs.TEXT.fieldOf("text").forGetter(n -> n.text),
             LockMode.CODEC.optionalFieldOf("lock_mode", LockMode.HIDE).forGetter(n -> n.lockMode)
     ).apply(i, OptionNode::new));
 

@@ -76,6 +76,11 @@ public final class Forms {
     /** One editable property: read as a string, written back producing a new value. */
     public record Field<T>(String label, Kind kind, List<String> options, Function<T, String> get, BiFunction<T, String, T> set) {
         /** {@code LIST}: several ids from a {@code @marker} source, kept as a comma-separated string. */
+        /**
+         * {@code COMPONENT} values are the text component as JSON ({@link #toJson} with
+         * {@code ComponentSerialization.CODEC}); the editor shows them as Markdown, or as JSON when Markdown can't
+         * express the component.
+         */
         public enum Kind { TEXT, INT, FLOAT, BOOL, ENUM, ITEM, RESOURCE, JSON, COMPONENT, LIST }
     }
 
@@ -317,8 +322,9 @@ public final class Forms {
                         (a, v) -> new ClearItemAction(a.item(), a.count(), a.matchData(), patchFromJson(v), a.to()))));
         action(ActionTypes.MESSAGE, "message", () -> new MessageAction(net.minecraft.network.chat.Component.literal("Hello, {player}!"), MessageAction.Display.CHAT), Form.of(
                 new Field<>("text", Field.Kind.COMPONENT, List.of(),
-                        a -> net.ledok.npcsld.util.LegacyText.toLegacy(a.text()).orElseGet(() -> a.text().getString()),
-                        (a, v) -> new MessageAction(net.ledok.npcsld.util.LegacyText.toComponent(v), a.display())),
+                        a -> toJson(net.minecraft.network.chat.ComponentSerialization.CODEC, a.text()),
+                        (a, v) -> fromJson(net.minecraft.network.chat.ComponentSerialization.CODEC, v)
+                                .map(c -> new MessageAction(c, a.display())).orElse(a)),
                 new Field<>("show as", Field.Kind.ENUM, List.of("chat", "actionbar", "title"),
                         a -> a.display().name().toLowerCase(java.util.Locale.ROOT),
                         (a, v) -> new MessageAction(a.text(), MessageAction.Display.valueOf(v.toUpperCase(java.util.Locale.ROOT))))));

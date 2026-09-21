@@ -54,6 +54,7 @@ public final class NpcsLdFabric implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(DialogPayloads.Update.TYPE, DialogPayloads.Update.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(DialogPayloads.Close.TYPE, DialogPayloads.Close.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(DialogPayloads.NpcBubble.TYPE, DialogPayloads.NpcBubble.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(DialogPayloads.NpcMessage.TYPE, DialogPayloads.NpcMessage.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(EditorPayloads.Open.TYPE, EditorPayloads.Open.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(EditorPayloads.SaveResult.TYPE, EditorPayloads.SaveResult.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(EditorPayloads.Save.TYPE, EditorPayloads.Save.STREAM_CODEC);
@@ -69,6 +70,10 @@ public final class NpcsLdFabric implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(EditorPayloads.RequestDialogList.TYPE,
                 (payload, context) -> EditorServer.sendDialogList(context.player()));
         PayloadTypeRegistry.playS2C().register(EditorPayloads.DialogList.TYPE, EditorPayloads.DialogList.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(EditorPayloads.RequestLang.TYPE, EditorPayloads.RequestLang.STREAM_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(EditorPayloads.RequestLang.TYPE,
+                (payload, context) -> EditorServer.sendLang(context.player()));
+        PayloadTypeRegistry.playS2C().register(EditorPayloads.LangTable.TYPE, EditorPayloads.LangTable.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(EditorPayloads.UpdateNpc.TYPE, EditorPayloads.UpdateNpc.STREAM_CODEC);
         ServerPlayNetworking.registerGlobalReceiver(EditorPayloads.UpdateNpc.TYPE,
                 (payload, context) -> EditorServer.updateNpc(context.player(), payload));
@@ -102,6 +107,10 @@ public final class NpcsLdFabric implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             DialogManager.get().reloadLocal();
             net.ledok.npcsld.dialog.ServerLang.get().reloadLocal();
+        });
+        // Item tags are bound after the datapack reload listeners ran; dialogs using {item:#tag} are checked then.
+        net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> {
+            if (!client) DialogManager.get().onTagsLoaded();
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             DialogSessions.closeAll();

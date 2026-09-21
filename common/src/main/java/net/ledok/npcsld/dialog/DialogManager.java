@@ -36,8 +36,8 @@ import java.util.Optional;
  * </ol>
  * The datapack part runs as a reload listener ({@code /reload}); the two folders are rescanned then and on
  * {@link #reloadLocal}. Local files are parsed leniently (comments, trailing commas, unquoted keys allowed).
- * Loader glue registers the instance as a server-data reload listener and calls {@link #setLocalPaths} on
- * server start.
+ * Loader glue registers the instance as a server-data reload listener, calls {@link #setLocalPaths} on
+ * server start and {@link #onTagsLoaded} whenever the server has bound item tags.
  */
 public final class DialogManager extends SimpleJsonResourceReloadListener {
     public static final String FOLDER = "npc_dialogs";
@@ -50,6 +50,8 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
 
     private Map<ResourceLocation, DialogGraph> datapackGraphs = Map.of();
     private Map<ResourceLocation, DialogGraph> graphs = Map.of();
+    /** The datapack graphs' own problems: every rebuild lays the local files' results over a copy of these. */
+    private Map<ResourceLocation, List<GraphValidator.Problem>> datapackProblems = new LinkedHashMap<>();
     private Map<ResourceLocation, List<GraphValidator.Problem>> problems = new LinkedHashMap<>();
     private @Nullable Path configDialogsDir;
     private @Nullable Path worldDialogsDir;
@@ -91,30 +93,61 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
 
     @Override
     protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager manager, ProfilerFiller profiler) {
+        // Item tags load with this same datapack reload but are bound only after every reload listener has run, so
+        // the registry holds no tags yet (startup) or the previous reload's (/reload): {item:#tag} is not judged
+        // and nothing is logged here. onTagsLoaded checks everything again once the tags are in.
         Map<ResourceLocation, DialogGraph> loaded = new LinkedHashMap<>();
-        problems = new LinkedHashMap<>();
-        files.forEach((id, json) -> parseInto(loaded, id, json));
+        Map<ResourceLocation, List<GraphValidator.Problem>> found = new LinkedHashMap<>();
+        files.forEach((id, json) -> parseInto(loaded, found, id, json, false));
         datapackGraphs = Collections.unmodifiableMap(loaded);
-        rebuild();
+        datapackProblems = found;
+        rebuild(false);
     }
 
-    /** Rescan the config and world folders (no datapack reload). */
+    /**
+     * Loader glue: the server has bound item tags — at startup and after every successful {@code /reload}, once the
+     * reload listeners are done. Checks every graph again with the tags, and logs what it finds.
+     */
+    public void onTagsLoaded() {
+        Map<ResourceLocation, List<GraphValidator.Problem>> found = new LinkedHashMap<>();
+        datapackGraphs.forEach((id, graph) -> keepProblems(found, id, GraphValidator.validate(graph, 4, true), false));
+        datapackProblems = found;
+        Map<ResourceLocation, List<GraphValidator.Problem>> all = new LinkedHashMap<>(found);
+        graphs.forEach((id, graph) -> {
+            if (datapackGraphs.get(id) != graph) keepProblems(all, id, GraphValidator.validate(graph, 4, true), false);
+        });
+        problems = all;
+        problems.forEach(DialogManager::log);
+        NpcsLd.LOGGER.info("Checked {} dialog graph(s) with item tags loaded, {} with problems", graphs.size(), problems.size());
+    }
+
+    /**
+     * Rescan the config and world folders (no datapack reload). Outside a reload the bound tags are the ones the
+     * server runs with, so local files are judged against them right away.
+     */
     public void reloadLocal() {
-        problems.keySet().removeIf(id -> !datapackGraphs.containsKey(id));
-        rebuild();
+        rebuild(true);
     }
 
-    private void rebuild() {
+    private void rebuild(boolean checkTags) {
         Map<ResourceLocation, DialogGraph> all = new LinkedHashMap<>(datapackGraphs);
+        // A local file's results replace a datapack dialog's only while that file still parses: once an override is
+        // deleted or broken, the datapack dialog is back, and so are its own problems.
+        problems = new LinkedHashMap<>(datapackProblems);
         int local = 0;
-        local += scanFolder(configDialogsDir, CONFIG_NAMESPACE, all);
-        local += scanFolder(worldDialogsDir, WORLD_NAMESPACE, all);
+        local += scanFolder(configDialogsDir, CONFIG_NAMESPACE, all, checkTags);
+        local += scanFolder(worldDialogsDir, WORLD_NAMESPACE, all, checkTags);
         graphs = Collections.unmodifiableMap(all);
-        NpcsLd.LOGGER.info("Loaded {} dialog graph(s) ({} from datapacks, {} local), {} with problems",
-                graphs.size(), datapackGraphs.size(), local, problems.size());
+        if (checkTags) {
+            NpcsLd.LOGGER.info("Loaded {} dialog graph(s) ({} from datapacks, {} local), {} with problems",
+                    graphs.size(), datapackGraphs.size(), local, problems.size());
+        } else {
+            NpcsLd.LOGGER.info("Loaded {} dialog graph(s) ({} from datapacks, {} local); checking them once item tags are loaded",
+                    graphs.size(), datapackGraphs.size(), local);
+        }
     }
 
-    private int scanFolder(@Nullable Path dir, String namespace, Map<ResourceLocation, DialogGraph> into) {
+    private int scanFolder(@Nullable Path dir, String namespace, Map<ResourceLocation, DialogGraph> into, boolean checkTags) {
         int count = 0;
         for (var entry : net.ledok.npcsld.util.LocalFiles.scanJson(dir, true).entrySet()) {
             Path file = entry.getValue();
@@ -123,27 +156,35 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
                 NpcsLd.LOGGER.warn("Skipping dialog file with invalid name: {}", file);
                 continue;
             }
-            if (net.ledok.npcsld.util.LocalFiles.readLenient(file).map(json -> parseInto(into, id, json)).orElse(false)) count++;
+            if (net.ledok.npcsld.util.LocalFiles.readLenient(file).map(json -> parseInto(into, problems, id, json, checkTags)).orElse(false)) count++;
         }
         return count;
     }
 
-
-    private boolean parseInto(Map<ResourceLocation, DialogGraph> into, ResourceLocation id, JsonElement json) {
+    /** Parse one file; results checked without tags are not logged, since onTagsLoaded checks them again. */
+    private boolean parseInto(Map<ResourceLocation, DialogGraph> into, Map<ResourceLocation, List<GraphValidator.Problem>> problemsInto,
+                              ResourceLocation id, JsonElement json, boolean checkTags) {
         Optional<DialogGraph> graph = DialogGraph.CODEC.parse(ops(), json).resultOrPartial(err ->
                 NpcsLd.LOGGER.error("Failed to parse dialog {}: {}", id, err));
         if (graph.isEmpty()) return false;
-        List<GraphValidator.Problem> p = GraphValidator.validate(graph.get());
-        problems.remove(id);
-        if (!p.isEmpty()) {
-            problems.put(id, p);
-            for (GraphValidator.Problem problem : p) {
-                if (problem.severity() == GraphValidator.Severity.ERROR) NpcsLd.LOGGER.error("Dialog {}: {}", id, problem);
-                else NpcsLd.LOGGER.warn("Dialog {}: {}", id, problem);
-            }
-        }
+        keepProblems(problemsInto, id, GraphValidator.validate(graph.get(), 4, checkTags), checkTags);
         into.put(id, graph.get());
         return true;
+    }
+
+    private static void keepProblems(Map<ResourceLocation, List<GraphValidator.Problem>> into, ResourceLocation id,
+                                     List<GraphValidator.Problem> p, boolean log) {
+        into.remove(id);
+        if (p.isEmpty()) return;
+        into.put(id, p);
+        if (log) log(id, p);
+    }
+
+    private static void log(ResourceLocation id, List<GraphValidator.Problem> p) {
+        for (GraphValidator.Problem problem : p) {
+            if (problem.severity() == GraphValidator.Severity.ERROR) NpcsLd.LOGGER.error("Dialog {}: {}", id, problem);
+            else NpcsLd.LOGGER.warn("Dialog {}: {}", id, problem);
+        }
     }
 
     /** Write a graph to the world (or config) folder as pretty JSON and register it immediately. */

@@ -7,6 +7,9 @@ modId = "npcs_ld"
 version = "${version}"
 displayName = "NPCs_LD"
 authors = "LeDok"
+credits = "Icon by lorp_ooo"
+logoFile = "assets/npcs_ld/icon.png"
+logoBlur = false
 description = '''NPCs with node-graph dialogs, themes and an in-game editor.'''
 
 [[dependencies.npcs_ld]]

@@ -81,6 +81,34 @@ public final class EditorPayloads {
         @Override public Type<DialogList> type() { return TYPE; }
     }
 
+    /** C2S: ask for the server's npc_lang translations in this player's language (the {t:} picker and preview). */
+    public record RequestLang() implements CustomPacketPayload {
+        public static final Type<RequestLang> TYPE = new Type<>(NpcsLd.id("editor_request_lang"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestLang> STREAM_CODEC =
+                StreamCodec.unit(new RequestLang());
+
+        @Override public Type<RequestLang> type() { return TYPE; }
+    }
+
+    /**
+     * S2C: one chunk of the server's npc_lang table for the requesting player, as parallel key and value lists.
+     * {@code first} starts a table and {@code last} completes it; a table is always at least one chunk.
+     */
+    public record LangTable(java.util.List<String> keys, java.util.List<String> values, boolean first, boolean last)
+            implements CustomPacketPayload {
+        public static final int MAX_KEY = 256;
+        public static final int MAX_VALUE = 1 << 16;
+        public static final Type<LangTable> TYPE = new Type<>(NpcsLd.id("editor_lang_table"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, LangTable> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.stringUtf8(MAX_KEY).apply(ByteBufCodecs.list()), LangTable::keys,
+                ByteBufCodecs.stringUtf8(MAX_VALUE).apply(ByteBufCodecs.list()), LangTable::values,
+                ByteBufCodecs.BOOL, LangTable::first,
+                ByteBufCodecs.BOOL, LangTable::last,
+                LangTable::new);
+
+        @Override public Type<LangTable> type() { return TYPE; }
+    }
+
     /**
      * C2S: save a one-file NPC preset — the NPC's appearance plus its dialogs. {@code graphJson} is the graph
      * currently in the editor (possibly unsaved) under {@code dialogId}; referenced dialogs are added server-side.

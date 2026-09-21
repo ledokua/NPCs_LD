@@ -60,6 +60,31 @@ public final class NpcSkins {
         return new Resolved(r.texture(), slim);
     }
 
+    /** Default skins' textures, wide then slim, made once per name. */
+    private static final Map<SkinSource.Default, ResourceLocation[]> DEFAULT_TEXTURES = new ConcurrentHashMap<>();
+
+    /**
+     * Just the texture {@link #resolve} would give, for drawing every frame (an NPC's face in dialog text): nothing is
+     * allocated once a source has been seen, and a Player or URL lookup is started once, as {@code resolve} does —
+     * the default skin shows until it has loaded.
+     */
+    public static ResourceLocation texture(SkinSource source, ModelType model) {
+        if (source instanceof SkinSource.Default d) {
+            ResourceLocation[] both = DEFAULT_TEXTURES.computeIfAbsent(d,
+                    k -> new ResourceLocation[] { defaultTexture(k.name(), false), defaultTexture(k.name(), true) });
+            return both[defaultSkinSlim(d, model) ? 1 : 0];
+        }
+        Resolved r = RESOLVED.get(source);
+        if (r != null) return r.texture();
+        if (source instanceof SkinSource.Player p) startPlayerLookup(p);
+        else if (source instanceof SkinSource.Url u) startDownload(u);
+        return STEVE.texture();
+    }
+
+    private static boolean defaultSkinSlim(SkinSource.Default d, ModelType model) {
+        return model == ModelType.SLIM || (model == ModelType.AUTO && d.name().equalsIgnoreCase("alex"));
+    }
+
     private static Resolved defaultSkin(SkinSource.Default d, ModelType model) {
         boolean slim = model == ModelType.SLIM || (model == ModelType.AUTO && d.name().equalsIgnoreCase("alex"));
         return new Resolved(defaultTexture(d.name(), slim), slim);

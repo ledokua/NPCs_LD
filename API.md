@@ -83,7 +83,9 @@ public class MyAddonClient implements NpcsLdClientAddon {
 ```
 
 Field kinds: `TEXT`, `INT`, `FLOAT`, `BOOL`, `ENUM` (pass options), `ITEM` (gets the item picker),
-`RESOURCE`, `JSON` (gets the ✎ big editor), `COMPONENT` (&-code text + the rich text editor).
+`RESOURCE`, `JSON` (gets the ✎ big editor), `COMPONENT` (the value is the text component as JSON, e.g.
+`ComponentSerialization.CODEC` through `Forms.toJson`; it is edited as Markdown text with the rich text editor, or as
+JSON when Markdown can't express the component).
 
 `RESOURCE` and `ENUM` option lists may hold a single marker instead of literal options — the editor then
 resolves it against live game data and offers a searchable picker: `@sounds`, `@advancements`, `@biomes`,

@@ -37,6 +37,12 @@ public final class Codecs {
         return DataResult.error(() -> "Unknown equipment slot: " + s + " (expected mainhand, offhand, head, chest, legs or feet)");
     }, net.minecraft.world.entity.EquipmentSlot::getName);
 
+    /**
+     * Authored text ({@code text}, {@code speaker}, option/bubble/message text, NPC names): a Markdown string, or a
+     * vanilla text-component object for what Markdown can't express. See {@link MarkdownText#CODEC}.
+     */
+    public static final Codec<net.minecraft.network.chat.Component> TEXT = MarkdownText.CODEC;
+
     /** The serialized form of an enum constant: its name, lowercase. */
     public static String key(Enum<?> e) {
         return e.name().toLowerCase(Locale.ROOT);

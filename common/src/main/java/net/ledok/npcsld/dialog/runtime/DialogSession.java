@@ -54,7 +54,16 @@ public final class DialogSession {
     private record Offered(OptionNode node, boolean enabled) {}
 
     private final int id;
-    private final ServerPlayer player;
+    /**
+     * The player as last resolved — read it through {@link #player()}, never directly. A respawn (death, or
+     * leaving the End) hands the connection to a brand-new ServerPlayer and leaves this one removed.
+     */
+    private ServerPlayer lastPlayer;
+    /**
+     * Set when a respawn swapped the player in. Dying is not walking away, so a wait's abandon radius stays
+     * quiet until the player is back inside it; carried through parking so a relog or restart keeps it.
+     */
+    private boolean respawnedAway;
     /** The live entity, re-resolved from {@link #npcUuid} when a chunk reload swapped the instance. */
     private @Nullable Entity npc;
     /** Stable identity of the conversation's NPC; what a re-click and a restored session match on. */
@@ -89,7 +98,7 @@ public final class DialogSession {
     DialogSession(int id, ServerPlayer player, @Nullable Entity npc, ResourceLocation graphId, Optional<ResourceLocation> defaultStyle) {
         this.defaultStyle = defaultStyle;
         this.id = id;
-        this.player = player;
+        this.lastPlayer = player;
         this.npc = npc;
         this.npcUuid = npc != null ? npc.getUUID() : null;
         this.graphId = graphId;
@@ -103,24 +112,39 @@ public final class DialogSession {
     DialogSession(int id, ServerPlayer player, ParkedSessionsData.Parked parked) {
         this.defaultStyle = parked.style();
         this.id = id;
-        this.player = player;
+        this.lastPlayer = player;
         this.npc = null; // resolved lazily by npc() — the NPC's chunk may not even be loaded yet
         this.npcUuid = parked.npc().orElse(null);
         this.graphId = parked.graph();
         this.ctx = new ServerDialogContext(this);
         this.anchorPos = parked.anchorPos();
         this.anchorDim = parked.anchorDim();
+        this.respawnedAway = parked.respawnedAway();
     }
 
     public int id() { return id; }
-    public ServerPlayer player() { return player; }
+    /**
+     * The live player. Re-resolved by UUID once the held instance is removed: after a respawn, conditions
+     * reading the old one would see the corpse's inventory and death spot until the player relogged. While
+     * no replacement is listed (mid-respawn, or already disconnected) the last instance is kept.
+     */
+    public ServerPlayer player() {
+        if (lastPlayer.isRemoved()) {
+            ServerPlayer live = lastPlayer.server.getPlayerList().getPlayer(lastPlayer.getUUID());
+            if (live != null && live != lastPlayer) {
+                lastPlayer = live;
+                respawnedAway = true;
+            }
+        }
+        return lastPlayer;
+    }
 
     /** True when {@code entityUuid} is this conversation's NPC — instance changes don't matter. */
     public boolean isNpc(java.util.UUID entityUuid) { return entityUuid.equals(npcUuid); }
 
     public @Nullable Entity npc() {
         if ((npc == null || npc.isRemoved()) && npcUuid != null) {
-            var level = player.serverLevel().getServer().getLevel(anchorDim);
+            var level = player().serverLevel().getServer().getLevel(anchorDim);
             Entity fresh = level != null ? level.getEntity(npcUuid) : null;
             if (fresh != null && !fresh.isRemoved()) npc = fresh;
         }
@@ -166,7 +190,7 @@ public final class DialogSession {
             return;
         }
         watchId++;
-        DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.WatchCondition(
+        DialogNetwork.INSTANCE.sendToPlayer(player(), new DialogPayloads.WatchCondition(
                 id, watchId, net.ledok.npcsld.dialog.DialogManager.GSON.toJson(json.get())));
     }
 
@@ -176,13 +200,13 @@ public final class DialogSession {
     void start() {
         DialogGraph graph = DialogManager.get().graph(graphId);
         if (graph == null) {
-            NpcsLd.LOGGER.warn("Dialog {} not found for {}", graphId, player.getGameProfile().getName());
+            NpcsLd.LOGGER.warn("Dialog {} not found for {}", graphId, player().getGameProfile().getName());
             close();
             return;
         }
         // A fresh walk of this dialog supersedes any parked copy of it: were the copy to resume later,
         // an already-satisfied wait would pass at once and re-run actions the fresh walk handed out.
-        ParkedSessionsData.get(player.serverLevel().getServer()).dropGraph(player.getUUID(), graphId);
+        ParkedSessionsData.get(player().serverLevel().getServer()).dropGraph(player().getUUID(), graphId);
         graphGeneration++;
         // Everything below points into the graph being abandoned.
         current = null;
@@ -227,9 +251,9 @@ public final class DialogSession {
         closed = true;
         current = null;
         waiting = null;
-        DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.Close(id));
+        DialogNetwork.INSTANCE.sendToPlayer(player(), new DialogPayloads.Close(id));
         DialogSessions.remove(this);
-        net.ledok.npcsld.api.DialogEvents.fireEnded(player, npc, graphId);
+        net.ledok.npcsld.api.DialogEvents.fireEnded(player(), npc, graphId);
     }
 
     void requestClose() { closeRequested = true; }
@@ -358,7 +382,7 @@ public final class DialogSession {
                         String port = net.ledok.npcsld.dialog.node.RandomNode.portName(pi);
                         if (!g.outgoing(r.id(), port).isEmpty()) connected.add(port);
                     }
-                    String picked = net.ledok.npcsld.dialog.node.RandomNode.pick(r, connected, player.getRandom());
+                    String picked = net.ledok.npcsld.dialog.node.RandomNode.pick(r, connected, player().getRandom());
                     cur = picked == null ? null : advance(r.id(), picked);
                 }
                 case net.ledok.npcsld.dialog.node.SplitNode sp -> {
@@ -401,7 +425,7 @@ public final class DialogSession {
                     if (next != null && !waitClaimed) { // an earlier Split branch may already own the pause
                         waitClaimed = true;
                         waiting = new WaitState(w.id(), next, List.of(), net.ledok.npcsld.dialog.node.WaitForNode.Mode.ALL, null,
-                                player.serverLevel().getServer().getTickCount() + w.ticks(), 0, new long[0], List.copyOf(frames), null);
+                                player().serverLevel().getServer().getTickCount() + w.ticks(), 0, new long[0], List.copyOf(frames), null);
                     }
                     cur = null;
                 }
@@ -425,7 +449,7 @@ public final class DialogSession {
                         // Armed even with nothing wired: an unwired outcome simply ends the conversation
                         // when it fires (the validator warns about it at authoring time). An empty
                         // condition list arms too and can only time out (also flagged by the validator).
-                        long now = player.serverLevel().getServer().getTickCount();
+                        long now = player().serverLevel().getServer().getTickCount();
                         long[] baselines = new long[conds.size()];
                         for (int ci = 0; ci < conds.size(); ci++) {
                             baselines[ci] = conds.get(ci) instanceof net.ledok.npcsld.dialog.condition.CountingCondition cc
@@ -531,10 +555,9 @@ public final class DialogSession {
         lastProgressSent = current;
         String label = w.source().progressLabel();
         // The label goes through the placeholder pipe like any dialog text: {player}, {t:lang.key}, ...
-        DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.WaitProgress(id,
+        DialogNetwork.INSTANCE.sendToPlayer(player(), new DialogPayloads.WaitProgress(id,
                 label.isBlank() ? net.minecraft.network.chat.Component.empty()
-                        : net.ledok.npcsld.util.Placeholders.apply(
-                                net.minecraft.network.chat.Component.literal(label), player, npc),
+                        : net.ledok.npcsld.util.Placeholders.apply(w.source().progressLabelText(), player(), npc),
                 current, target));
     }
 
@@ -542,11 +565,16 @@ public final class DialogSession {
     void tickWait(long serverTick) {
         if (closed || waiting == null) return;
         WaitState w = waiting;
-        if (w.abandonRadius() > 0 && serverTick % ABANDON_CHECK == 0
-                && (player.level().dimension() != anchorDim
-                    || player.position().distanceToSqr(anchorPos) > w.abandonRadius() * w.abandonRadius())) {
-            close(); // the player walked out on a parked conversation; nothing client-side would ever report it
-            return;
+        ServerPlayer player = player();
+        if (w.abandonRadius() > 0 && serverTick % ABANDON_CHECK == 0) {
+            boolean outside = player.level().dimension() != anchorDim
+                    || player.position().distanceToSqr(anchorPos) > w.abandonRadius() * w.abandonRadius();
+            if (!outside) {
+                respawnedAway = false; // back inside after a respawn: from here on, leaving counts again
+            } else if (!respawnedAway) {
+                close(); // the player walked out on a parked conversation; nothing client-side would ever report it
+                return;
+            }
         }
         if (!w.conditions().isEmpty() && serverTick % WAIT_FOR_POLL == 0) {
             boolean pass;
@@ -604,7 +632,7 @@ public final class DialogSession {
         long remaining = -1;
         List<Long> progress = List.of();
         if (w != null) {
-            long now = player.serverLevel().getServer().getTickCount();
+            long now = player().serverLevel().getServer().getTickCount();
             if (w.deadline() != Long.MAX_VALUE) remaining = Math.max(0, w.deadline() - now);
             Long[] done = new Long[w.conditions().size()];
             for (int ci = 0; ci < done.length; ci++) {
@@ -619,7 +647,7 @@ public final class DialogSession {
         return new ParkedSessionsData.Parked(graphId, Optional.ofNullable(npcUuid), defaultStyle, groups,
                 Optional.ofNullable(w != null ? w.nodeId() : null),
                 Optional.ofNullable(current != null ? current.id() : null),
-                remaining, progress, anchorPos, anchorDim);
+                remaining, progress, anchorPos, anchorDim, respawnedAway);
     }
 
     /**
@@ -649,7 +677,7 @@ public final class DialogSession {
         } else if (!hasWait) {
             return false; // nothing to show and nothing to wait for
         }
-        long now = player.serverLevel().getServer().getTickCount();
+        long now = player().serverLevel().getServer().getTickCount();
         switch (wait) {
             case net.ledok.npcsld.dialog.node.WaitForNode wf -> {
                 List<net.ledok.npcsld.dialog.condition.Condition> conds = wf.conditions();
@@ -795,6 +823,7 @@ public final class DialogSession {
         canContinue = offered.stream().noneMatch(Offered::enabled);
 
         Entity npc = npc(); // re-resolved: a restored or long-parked conversation may hold a stale instance
+        ServerPlayer player = player();
         List<DialogPayloads.OptionView> views = new ArrayList<>();
         for (int i = 0; i < offered.size(); i++) {
             views.add(new DialogPayloads.OptionView(i, Placeholders.apply(offered.get(i).node().text(), player, npc), offered.get(i).enabled()));

@@ -65,6 +65,32 @@ public final class SpellEngineClient implements NpcsLdClientAddon {
                 new Field<>("times (counted from when the wait starts)", Field.Kind.INT, List.of(),
                         c -> String.valueOf(c.amount()),
                         (c, v) -> new CastSpellCondition(c.spells(), Math.max(1, Parse.intOr(v, c.amount()))))));
+
+        // Only when the running Spell Engine fires the bind event (1.10.7+) — the common side skips the
+        // type otherwise, and a palette entry for an unregistered type would just fail to save.
+        if (HAS_BIND_EVENT) {
+            SuggestionPicker.register("@spell_pools", () -> {
+                List<String> out = new ArrayList<>();
+                var level = Minecraft.getInstance().level;
+                if (level != null) level.registryAccess().registry(SpellRegistry.KEY)
+                        .ifPresent(r -> r.getTagNames().forEach(t -> out.add(t.location().toString())));
+                return out;
+            });
+
+            Forms.condition(BIND_SPELL, "spells bound (wait for only)",
+                    () -> new BindSpellCondition(List.of(), "", false, 1), Form.of(
+                    new Field<>("spells (empty = any spell)", Field.Kind.LIST, SPELLS, c -> join(c.spells()),
+                            (c, v) -> new BindSpellCondition(ids(v), c.pool(), c.complete(), c.amount())),
+                    new Field<>("pool (empty = any pool)", Field.Kind.RESOURCE, List.of("@spell_pools"),
+                            BindSpellCondition::pool,
+                            (c, v) -> new BindSpellCondition(c.spells(), v.trim(), c.complete(), c.amount())),
+                    new Field<>("only a bind that fills its pool", Field.Kind.BOOL, List.of(),
+                            c -> String.valueOf(c.complete()),
+                            (c, v) -> new BindSpellCondition(c.spells(), c.pool(), Boolean.parseBoolean(v), c.amount())),
+                    new Field<>("amount (binds since the Wait For starts)", Field.Kind.INT, List.of(),
+                            c -> String.valueOf(c.amount()),
+                            (c, v) -> new BindSpellCondition(c.spells(), c.pool(), c.complete(), Math.max(1, Parse.intOr(v, c.amount()))))));
+        }
     }
 
     /** Spell Engine's lang convention: {@code spell.<namespace>.<path>.name}. Untranslated → the id shows instead. */

@@ -37,7 +37,6 @@ public final class NpcsLdCommands {
     private NpcsLdCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, net.minecraft.commands.CommandBuildContext buildContext) {
-        NpcCommands.CommandBuildContextHolder.CONTEXT = buildContext;
         dispatcher.register(Commands.literal(NpcsLd.MOD_ID)
                 .requires(src -> src.hasPermission(2))
                 .then(NpcCommands.build())

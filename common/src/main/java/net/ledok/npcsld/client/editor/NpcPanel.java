@@ -9,7 +9,7 @@ import net.ledok.npcsld.npc.NpcData;
 import net.ledok.npcsld.npc.NpcEntity;
 import net.ledok.npcsld.npc.NpcPose;
 import net.ledok.npcsld.npc.SkinSource;
-import net.ledok.npcsld.util.LegacyText;
+import net.ledok.npcsld.util.MarkdownText;
 import net.ledok.vectorlib.client.canvas.Rect;
 import net.ledok.vectorlib.client.canvas.Shapes;
 import net.ledok.vectorlib.client.canvas.Stroke;
@@ -136,17 +136,28 @@ public final class NpcPanel extends Widget {
 
         stack.item(TextNode.of("NPC — " + data.name().getString()).color(0xFF7DF9FF).shadow(true));
 
-        label("name (&-codes work · Enter applies)");
-        Stack nameRow = Stack.horizontal().spacing(2);
-        TextField name = new TextField(inner() - 18, LegacyText.toLegacy(data.name()).orElse(data.name().getString()), null);
-        name.size(inner() - 18, 16);
-        name.onSubmit(() -> apply(d -> d.withName(LegacyText.toComponent(name.text()))));
-        nameRow.item(name);
-        nameRow.item(Button.of(16, "✎", () -> {
-            VectorCanvas c = canvas();
-            if (c != null) TextEditor.open(c, "Edit name", data.name(), comp -> apply(d -> d.withName(comp)));
-        }).size(16, 16));
-        stack.item(nameRow);
+        Optional<String> nameMarkdown = MarkdownText.serialize(data.name());
+        if (nameMarkdown.isPresent()) {
+            label("name (Markdown · sizes don't apply to names · Enter applies)");
+            Stack nameRow = Stack.horizontal().spacing(2);
+            TextField name = new TextField(inner() - 18, nameMarkdown.get(), null);
+            name.size(inner() - 18, 16);
+            name.onSubmit(() -> apply(d -> d.withName(MarkdownText.parse(name.text()))));
+            nameRow.item(name);
+            nameRow.item(Button.of(16, "✎", () -> {
+                VectorCanvas c = canvas();
+                if (c != null) TextEditor.open(c, "Edit name", data.name(), comp -> apply(d -> d.withName(comp)));
+            }).size(16, 16));
+            stack.item(nameRow);
+        } else {
+            // Markdown can't express it (a translation, click events…): edit the JSON component.
+            label("name (JSON text component · Enter applies)");
+            TextField name = new TextField(inner(), Forms.toJson(net.minecraft.network.chat.ComponentSerialization.CODEC, data.name()), null);
+            name.size(inner(), 16);
+            name.onSubmit(() -> Forms.fromJson(net.minecraft.network.chat.ComponentSerialization.CODEC, name.text())
+                    .ifPresent(comp -> apply(d -> d.withName(comp))));
+            stack.item(name);
+        }
 
         stack.gap(4);
 

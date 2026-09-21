@@ -4,8 +4,8 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.dialog.NodePos;
+import net.ledok.npcsld.util.Codecs;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
@@ -39,8 +39,8 @@ public final class DialogNode extends GraphNode {
 
     public static final MapCodec<DialogNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),
-            ComponentSerialization.CODEC.fieldOf("text").forGetter(n -> n.text),
-            ComponentSerialization.CODEC.optionalFieldOf("speaker").forGetter(n -> n.speaker),
+            Codecs.TEXT.fieldOf("text").forGetter(n -> n.text),
+            Codecs.TEXT.optionalFieldOf("speaker").forGetter(n -> n.speaker),
             ResourceLocation.CODEC.optionalFieldOf("style").forGetter(n -> n.style),
             PRESENTATION_CODEC.optionalFieldOf("presentation").forGetter(n -> n.presentation),
             Codec.INT.optionalFieldOf("priority", 0).forGetter(n -> n.priority),

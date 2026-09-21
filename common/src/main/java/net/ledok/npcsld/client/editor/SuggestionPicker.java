@@ -7,12 +7,14 @@ import net.ledok.vectorlib.client.canvas.Stroke;
 import net.ledok.vectorlib.client.canvas.TextNode;
 import net.ledok.vectorlib.client.canvas.VectorCanvas;
 import net.ledok.vectorlib.client.canvas.widget.Button;
-import net.ledok.vectorlib.client.canvas.widget.ScrollPanel;
-import net.ledok.vectorlib.client.canvas.widget.Stack;
 import net.ledok.vectorlib.client.canvas.widget.TextField;
+import net.ledok.vectorlib.client.canvas.widget.Toggle;
+import net.ledok.vectorlib.client.canvas.widget.VirtualList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,13 +23,11 @@ import java.util.function.Consumer;
 
 /**
  * A searchable id list popup for resource fields (sounds, advancements, biomes…). The search works like
- * EMI's: space-separated terms all have to appear somewhere in the id, so "zombie step" finds
- * "minecraft:entity.zombie.step".
+ * EMI's: space-separated terms all have to appear somewhere in the id or its display name, so "zombie step"
+ * finds "minecraft:entity.zombie.step". The list is virtual, so every id is there to scroll through.
  */
 public final class SuggestionPicker {
     private SuggestionPicker() {}
-
-    private static final int MAX_SHOWN = 100;
 
     /** Extra {@code @marker} sources, e.g. from mod compat: marker → live option list. */
     private static final java.util.Map<String, java.util.function.Supplier<List<String>>> SOURCES = new java.util.HashMap<>();
@@ -50,7 +50,7 @@ public final class SuggestionPicker {
      * The display name for {@code id} under the field's markers, or null when none has one. A field may
      * name several markers (reward-or-quest codes); each labeler that knows the id gets a chance.
      */
-    public static @org.jetbrains.annotations.Nullable String label(List<String> options, String id) {
+    public static @Nullable String label(List<String> options, String id) {
         for (String option : options) {
             var l = LABELS.get(option);
             if (l == null) continue;
@@ -74,10 +74,15 @@ public final class SuggestionPicker {
 
     /** True when every space-separated query term appears in the candidate (case-insensitive). */
     public static boolean matches(String candidate, String query) {
-        String c = candidate.toLowerCase(Locale.ROOT);
-        for (String term : query.toLowerCase(Locale.ROOT).split("\\s+")) {
-            if (!term.isEmpty() && !c.contains(term)) return false;
-        }
+        return matchesTerms(candidate.toLowerCase(Locale.ROOT), terms(query));
+    }
+
+    private static String[] terms(String query) {
+        return query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+    }
+
+    private static boolean matchesTerms(String lowerCandidate, String[] terms) {
+        for (String term : terms) if (!term.isEmpty() && !lowerCandidate.contains(term)) return false;
         return true;
     }
 
@@ -144,69 +149,85 @@ public final class SuggestionPicker {
         }
     }
 
+    /** An option with its display name and lowercased search text, worked out once per popup. */
+    private record Row(String id, @Nullable String name, String search) {
+        Component primary() { return Component.literal(name != null ? name : id); }
+        @Nullable Component secondary() { return name != null ? Component.literal(id) : null; }
+    }
+
+    private static List<Row> rows(List<String> options, List<String> ids) {
+        List<Row> out = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            String name = label(options, id);
+            out.add(new Row(id, name, (name != null ? name + " " + id : id).toLowerCase(Locale.ROOT)));
+        }
+        return out;
+    }
+
+    private static CanvasGroup chrome(VectorCanvas canvas, String title, float w, float h) {
+        CanvasGroup popup = new CanvasGroup();
+        popup.at((canvas.width() - w) / 2, (canvas.height() - h) / 2);
+        popup.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(Stroke.of(0xFF55606E, 1)));
+        popup.add(TextNode.of(title).at(8, 8).color(0xFF7DF9FF).shadow(true));
+        popup.add(Button.of(16, "✕", canvas::closeTopPopup).size(16, 16)).at(w - 22, 6);
+        return popup;
+    }
+
     /**
      * A multi-select popup: one checkbox row per option, searchable, the chosen ones pinned to the top so
      * a long list never hides what is already picked. {@code onDone} gets the selection in option order.
      */
     public static void openMulti(VectorCanvas canvas, String title, List<String> options, List<String> selected,
                                  Consumer<List<String>> onDone) {
-        List<String> all = resolve(options);
+        List<String> ids = new ArrayList<>(resolve(options));
         java.util.Set<String> chosen = new java.util.LinkedHashSet<>(selected);
         // Ids that are picked but no longer offered (a spell removed from a pack) still count and still show.
-        for (String id : selected) if (!all.contains(id)) all.add(0, id);
+        java.util.Set<String> offered = new java.util.HashSet<>(ids);
+        for (String id : selected) if (offered.add(id)) ids.add(0, id);
+        List<Row> all = rows(options, ids);
 
         float w = Math.min(320, canvas.width() - 40);
         float h = Math.min(280, canvas.height() - 40);
-        CanvasGroup popup = new CanvasGroup();
-        popup.at((canvas.width() - w) / 2, (canvas.height() - h) / 2);
-        popup.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(Stroke.of(0xFF55606E, 1)));
-        popup.add(TextNode.of(title).at(8, 8).color(0xFF7DF9FF).shadow(true));
-        popup.add(Button.of(16, "✕", canvas::closeTopPopup).size(16, 16)).at(w - 22, 6);
-
-        Stack list = Stack.vertical().spacing(1);
-        ScrollPanel scroll = new ScrollPanel(w - 16, h - 78, list);
-        float inner = w - 16 - 10;
+        CanvasGroup popup = chrome(canvas, title, w, h);
         TextNode count = TextNode.of("").color(0xFFB0B0B0).scale(0.8f);
+        Runnable recount = () -> count.text(chosen.size() + " selected");
+
+        int[] pinned = { 0 };
+        VirtualList<Row> list = new VirtualList<>(w - 16, h - 78, 14, (row, index, rowW) -> {
+            Toggle toggle = new Toggle(rowW, row.primary(), chosen.contains(row.id()), v -> {
+                if (v) chosen.add(row.id()); else chosen.remove(row.id());
+                recount.run();
+            }).secondary(row.secondary());
+            if (index != pinned[0] || pinned[0] == 0) return toggle;
+            CanvasGroup divided = new CanvasGroup(); // a hairline between the pinned picks and the rest
+            divided.add(Shapes.rect(0, -1, rowW, 1).fill(0x60FFFFFF));
+            divided.add(toggle);
+            return divided;
+        });
+        list.emptyText(Component.literal(all.isEmpty() ? "(nothing available here)" : "(no matches)"));
 
         Runnable[] refill = new Runnable[1];
         TextField search = new TextField(w - 16, "", s -> refill[0].run());
         search.size(w - 16, 16);
-        popup.add(search).at(8, 24);
-        popup.add(scroll).at(8, 44);
-        popup.add(count).at(8, h - 24);
-
-        Runnable recount = () -> count.text(chosen.size() + " selected");
         refill[0] = () -> {
-            list.clear();
-            String q = search.text();
-            List<String> ordered = new ArrayList<>();
-            for (String o : all) if (chosen.contains(o) && matches(o, q)) ordered.add(o);
-            int pinned = ordered.size();
-            for (String o : all) if (!chosen.contains(o) && matches(o, q)) ordered.add(o);
-            int shown = 0;
-            for (String opt : ordered) {
-                if (shown >= MAX_SHOWN) break;
-                shown++;
-                String name = label(options, opt);
-                String text = name != null ? name + " §8" + opt : opt;
-                list.item(net.ledok.vectorlib.client.canvas.widget.Toggle.of(inner, text, chosen.contains(opt), v -> {
-                    if (v) chosen.add(opt); else chosen.remove(opt);
-                    recount.run();
-                }));
-                if (shown == pinned && pinned > 0 && ordered.size() > pinned) list.gap(3);
-            }
-            if (ordered.size() > shown) list.item(TextNode.of("… " + (ordered.size() - shown) + " more — refine the search").color(0xFF909090).scale(0.75f));
-            if (ordered.isEmpty()) list.item(TextNode.of(all.isEmpty() ? "(nothing available here)" : "(no matches)").color(0xFF909090).scale(0.8f));
-            list.layout();
-            scroll.scrollTo(0);
+            String[] terms = terms(search.text());
+            List<Row> ordered = new ArrayList<>();
+            for (Row r : all) if (chosen.contains(r.id()) && matchesTerms(r.search(), terms)) ordered.add(r);
+            pinned[0] = ordered.size();
+            for (Row r : all) if (!chosen.contains(r.id()) && matchesTerms(r.search(), terms)) ordered.add(r);
+            list.items(ordered);
+            list.scrollTo(0);
         };
+        popup.add(search).at(8, 24);
+        popup.add(list).at(8, 44);
+        popup.add(count).at(8, h - 24);
         recount.run();
         refill[0].run();
 
         popup.add(Button.of(60, "Clear", () -> { chosen.clear(); recount.run(); refill[0].run(); }).size(60, 16)).at(w - 8 - 60 - 4 - 60, h - 26);
         popup.add(Button.of(60, "Done", () -> {
             List<String> out = new ArrayList<>();
-            for (String o : all) if (chosen.contains(o)) out.add(o);
+            for (String id : ids) if (chosen.contains(id)) out.add(id);
             canvas.closeTopPopup();
             onDone.accept(out);
         }).size(60, 16)).at(w - 8 - 60, h - 26);
@@ -216,42 +237,28 @@ public final class SuggestionPicker {
 
     /** Open the picker popup; picking calls {@code onPick} with the chosen entry and closes the popup. */
     public static void open(VectorCanvas canvas, String title, List<String> options, Consumer<String> onPick) {
-        List<String> all = resolve(options);
+        List<Row> all = rows(options, resolve(options));
         float w = Math.min(280, canvas.width() - 40);
         float h = Math.min(240, canvas.height() - 40);
-        CanvasGroup popup = new CanvasGroup();
-        popup.at((canvas.width() - w) / 2, (canvas.height() - h) / 2);
-        popup.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(Stroke.of(0xFF55606E, 1)));
-        popup.add(TextNode.of(title).at(8, 8).color(0xFF7DF9FF).shadow(true));
-        popup.add(Button.of(16, "✕", canvas::closeTopPopup).size(16, 16)).at(w - 22, 6);
+        CanvasGroup popup = chrome(canvas, title, w, h);
 
-        Stack list = Stack.vertical().spacing(1);
-        ScrollPanel scroll = new ScrollPanel(w - 16, h - 54, list);
-        float inner = w - 16 - 10;
+        VirtualList<Row> list = new VirtualList<>(w - 16, h - 54, 14, (row, index, rowW) ->
+                new Button(rowW, 13, row.primary(), () -> { canvas.closeTopPopup(); onPick.accept(row.id()); })
+                        .align(TextNode.Align.LEFT).secondary(row.secondary()));
+        list.emptyText(Component.literal(all.isEmpty() ? "(nothing available here)" : "(no matches)"));
 
         Runnable[] refill = new Runnable[1];
         TextField search = new TextField(w - 16, "", s -> refill[0].run());
         search.size(w - 16, 16);
-        popup.add(search).at(8, 24);
-        popup.add(scroll).at(8, 44);
-
         refill[0] = () -> {
-            list.clear();
-            String q = search.text();
-            int shown = 0, total = 0;
-            for (String opt : all) {
-                if (!matches(opt, q)) continue;
-                total++;
-                if (shown >= MAX_SHOWN) continue;
-                shown++;
-                list.item(Button.of(inner, opt, () -> { canvas.closeTopPopup(); onPick.accept(opt); })
-                        .align(TextNode.Align.LEFT).size(inner, 13));
-            }
-            if (total > shown) list.item(TextNode.of("… " + (total - shown) + " more — refine the search").color(0xFF909090).scale(0.75f));
-            if (total == 0) list.item(TextNode.of(all.isEmpty() ? "(nothing available here)" : "(no matches)").color(0xFF909090).scale(0.8f));
-            list.layout();
-            scroll.scrollTo(0);
+            String[] terms = terms(search.text());
+            List<Row> shown = new ArrayList<>();
+            for (Row r : all) if (matchesTerms(r.search(), terms)) shown.add(r);
+            list.items(shown);
+            list.scrollTo(0);
         };
+        popup.add(search).at(8, 24);
+        popup.add(list).at(8, 44);
         refill[0].run();
         canvas.pushPopup(null, popup);
         canvas.focus(search);

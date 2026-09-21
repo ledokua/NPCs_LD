@@ -13,6 +13,8 @@ public final class NpcsLdClient {
             var level = net.minecraft.client.Minecraft.getInstance().level;
             return level != null ? level.registryAccess() : null;
         });
+        net.ledok.npcsld.client.dialog.InlineIcons.register();
+        net.ledok.npcsld.client.dialog.TextSizes.register();
         RenderEvents.onHudRender(HudRenderStage.OVERLAY, ctx -> {
             ClientDialogState.tickOverlay(ctx.partialTick());
             net.ledok.npcsld.client.npc.NpcBubbles.tick();
@@ -20,6 +22,7 @@ public final class NpcsLdClient {
         });
         // The stage above is dead outside a world, so it can never notice the world went away.
         net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(ClientDialogState::onDisconnected);
+        net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(net.ledok.npcsld.client.editor.LangKeys::clear);
         // Screens the screen_open condition can name without knowing class names.
         net.ledok.npcsld.client.watch.ClientScreenAliases.register("inventory",
                 s -> s instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen);

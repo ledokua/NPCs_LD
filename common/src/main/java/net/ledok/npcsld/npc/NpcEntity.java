@@ -43,6 +43,8 @@ public class NpcEntity extends PathfinderMob {
     /** Client-side decoded cache of {@link #DATA}. */
     private NpcData cached = NpcData.DEFAULT;
     private CompoundTag cachedTag = new CompoundTag();
+    /** {@link #cached}'s name without sizes, which vanilla's nameplates and chat can't draw; computed per data change. */
+    private Component cachedName = net.ledok.npcsld.util.TextSize.strip(NpcData.DEFAULT.name());
 
     public NpcEntity(EntityType<? extends NpcEntity> type, Level level) {
         super(type, level);
@@ -69,6 +71,7 @@ public class NpcEntity extends PathfinderMob {
         if (tag != cachedTag) {
             cachedTag = tag;
             cached = decode(tag);
+            cachedName = net.ledok.npcsld.util.TextSize.strip(cached.name());
         }
         return cached;
     }
@@ -77,7 +80,8 @@ public class NpcEntity extends PathfinderMob {
         entityData.set(DATA, encode(data), true);
         cachedTag = entityData.get(DATA);
         cached = data;
-        setCustomName(data.name());
+        cachedName = net.ledok.npcsld.util.TextSize.strip(data.name());
+        setCustomName(cachedName);
         setCustomNameVisible(data.nameVisible());
         setNoGravity(data.noGravity());
         setSilent(data.silent());
@@ -431,7 +435,8 @@ public class NpcEntity extends PathfinderMob {
 
     @Override
     public Component getName() {
-        return data().name();
+        data(); // refreshes cachedName after a sync
+        return cachedName;
     }
 
     @Override

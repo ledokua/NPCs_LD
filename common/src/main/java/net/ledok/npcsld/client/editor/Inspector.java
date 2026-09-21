@@ -22,7 +22,7 @@ import net.ledok.vectorlib.client.canvas.Shapes;
 import net.ledok.vectorlib.client.canvas.Stroke;
 import net.ledok.vectorlib.client.canvas.TextNode;
 import net.ledok.vectorlib.client.canvas.VectorCanvas;
-import net.ledok.npcsld.util.LegacyText;
+import net.ledok.npcsld.util.MarkdownText;
 import net.ledok.vectorlib.client.canvas.widget.Button;
 import net.ledok.vectorlib.client.canvas.widget.Dropdown;
 import net.ledok.vectorlib.client.canvas.widget.ScrollPanel;
@@ -181,17 +181,27 @@ public final class Inspector extends Widget {
     }
 
     /**
-     * Text components edit as {@code &}-code text (see {@link LegacyText}) with a button opening the rich text
-     * editor; components the legacy form cannot express (translation keys…) fall back to JSON.
+     * Text components edit as a Markdown line (see {@link MarkdownText}) with a button opening the rich text editor;
+     * components Markdown cannot express (translation keys, click events…) fall back to JSON.
      */
     private void component(String label, Supplier<Component> current, Consumer<Component> onChange) {
+        component(label, current, net.ledok.npcsld.util.PlaceholderCatalog.Scope.DIALOG, null, onChange);
+    }
+
+    /**
+     * @param scope what the text is, for the text editor's placeholder menu and preview (an option stays one line).
+     * @param home  the node the text belongs to, when a styled dialog or bubble shows it: the editor previews that panel.
+     */
+    private void component(String label, Supplier<Component> current, net.ledok.npcsld.util.PlaceholderCatalog.Scope scope,
+                           @org.jetbrains.annotations.Nullable StyledPreview.Home home, Consumer<Component> onChange) {
         Component value = current.get();
-        Optional<String> legacy = LegacyText.toLegacy(value);
-        if (legacy.isPresent()) {
-            text(label, legacy.get(), s -> onChange.accept(LegacyText.toComponent(s)));
+        Optional<String> markdown = MarkdownText.serialize(value);
+        if (markdown.isPresent()) {
+            text(label, markdown.get(), s -> onChange.accept(MarkdownText.parse(s)));
             button("✎ open text editor", () -> {
                 VectorCanvas c = canvas();
-                if (c != null) TextEditor.open(c, "Edit " + label, current.get(), comp -> { applyingEditor(comp, onChange); });
+                if (c != null) TextEditor.open(c, "Edit " + label, current.get(), scope, home,
+                        comp -> { applyingEditor(comp, onChange); });
             });
             extractButton(label, current, onChange);
         } else {
@@ -201,15 +211,15 @@ public final class Inspector extends Widget {
     }
 
     /**
-     * FTB-Quests-style extraction, made explicit: write the typed text (with its {@code &}-codes and
-     * {@code {npc}}-style placeholders kept raw) into {@code config/npcs_ld/lang/en_us.json} under a key
+     * FTB-Quests-style extraction, made explicit: write the typed text as one Markdown value (formatting, headings,
+     * newlines and {@code {npc}}-style placeholders kept raw) into {@code config/npcs_ld/lang/en_us.json} under a key
      * derived from the dialog and node ids, and swap the field to {@code {t:key}}. Copy that file to
-     * {@code uk_ua.json} (etc.) and translate the values — placeholders and colours keep working there.
+     * {@code uk_ua.json} (etc.) and translate the values — placeholders and formatting keep working there.
      */
     private void extractButton(String label, Supplier<Component> current, Consumer<Component> onChange) {
         button("⇢ extract to lang key", () -> {
             Component value = current.get();
-            String raw = LegacyText.toLegacy(value).orElse(value.getString()).trim();
+            String raw = MarkdownText.serialize(value).orElseGet(() -> MarkdownText.escape(value.getString())).trim();
             if (raw.isEmpty() || raw.matches("\\{t:[^}]+}")) return; // nothing to extract, or already a key
             String key = langKey(label);
             net.ledok.npcsld.network.DialogNetwork.INSTANCE.sendToServer(
@@ -273,9 +283,15 @@ public final class Inspector extends Widget {
         common(n);
         switch (n) {
             case DialogNode d -> {
-                component("text", () -> ((DialogNode) model.graph().node(nodeId)).text(), c -> applyNode(x -> ((DialogNode) x).withText(c)));
-                text("speaker (empty = NPC name)", d.speaker().map(Component::getString).orElse(""),
-                        s -> applyNode(x -> ((DialogNode) x).withSpeaker(s.isBlank() ? Optional.empty() : Optional.of(Component.literal(s)))));
+                component("text", () -> ((DialogNode) model.graph().node(nodeId)).text(), net.ledok.npcsld.util.PlaceholderCatalog.Scope.DIALOG,
+                        new StyledPreview.Home(StyledPreview.Kind.DIALOG, d.id(), model::graph),
+                        c -> applyNode(x -> ((DialogNode) x).withText(c)));
+                // Like the other texts, so a translatable speaker from a JSON file keeps its JSON form instead of being
+                // baked to this client's language.
+                component("speaker", () -> ((DialogNode) model.graph().node(nodeId)).speaker().orElse(Component.empty()),
+                        net.ledok.npcsld.util.PlaceholderCatalog.Scope.OPTION, null,
+                        c -> applyNode(x -> ((DialogNode) x).withSpeaker(c.getString().isBlank() ? Optional.empty() : Optional.of(c))));
+                note("speaker: empty = the NPC's name");
                 List<String> styles = new ArrayList<>();
                 styles.add("(NPC default)");
                 DialogStyles.get().all().keySet().stream().map(ResourceLocation::toString).sorted().forEach(styles::add);
@@ -299,7 +315,9 @@ public final class Inspector extends Widget {
                 }
             }
             case OptionNode o -> {
-                component("text", () -> ((OptionNode) model.graph().node(nodeId)).text(), c -> applyNode(x -> new OptionNode(x.common(), c, o.lockMode())));
+                component("text", () -> ((OptionNode) model.graph().node(nodeId)).text(), net.ledok.npcsld.util.PlaceholderCatalog.Scope.OPTION,
+                        new StyledPreview.Home(StyledPreview.Kind.OPTION, o.id(), model::graph),
+                        c ->applyNode(x -> new OptionNode(x.common(), c, o.lockMode())));
                 note("Options are offered top to bottom by their position on the canvas.");
                 boolean gated = model.graph().incoming(o.id(), net.ledok.npcsld.dialog.PortDef.IN).stream()
                         .map(e -> model.graph().node(e.fromNode())).anyMatch(n2 -> n2 instanceof ConditionNode || n2 instanceof GateNode);
@@ -356,7 +374,9 @@ public final class Inspector extends Widget {
             }
             case net.ledok.npcsld.dialog.node.BubbleNode b -> {
                 component("text", () -> ((net.ledok.npcsld.dialog.node.BubbleNode) model.graph().node(nodeId)).text(),
-                        c -> applyNode(x -> ((net.ledok.npcsld.dialog.node.BubbleNode) x).withText(c)));
+                        net.ledok.npcsld.util.PlaceholderCatalog.Scope.DIALOG,
+                        new StyledPreview.Home(StyledPreview.Kind.BUBBLE, b.id(), model::graph),
+                        c ->applyNode(x -> ((net.ledok.npcsld.dialog.node.BubbleNode) x).withText(c)));
                 number("duration in ticks (0 = from text length)", String.valueOf(b.duration()),
                         s2 -> applyNode(x -> ((net.ledok.npcsld.dialog.node.BubbleNode) x)
                                 .withDuration(Math.max(0, Math.min(20 * 60 * 5, Parse.intOr(s2, b.duration()))))));
@@ -369,7 +389,7 @@ public final class Inspector extends Widget {
                 dropdown("style", bubbleStyles, b.style().map(ResourceLocation::toString).orElse("(NPC default)"), s2 -> s2,
                         s2 -> applyNode(x -> ((net.ledok.npcsld.dialog.node.BubbleNode) x).withStyle(
                                 s2.startsWith("(") ? Optional.empty() : Optional.ofNullable(ResourceLocation.tryParse(s2)))));
-                note("The style's 'bubble' section draws it — panel or rounded box, colours, padding, tail, "
+                note("The style's 'bubble' section draws it — panel or rounded box, colors, padding, tail, "
                         + "and how far above the head it floats.");
                 toggle("show through walls", b.seeThrough(),
                         v -> applyNode(x -> ((net.ledok.npcsld.dialog.node.BubbleNode) x).withSeeThrough(v)));
@@ -441,7 +461,7 @@ public final class Inspector extends Widget {
                         + "their safety net. Use an npc distance condition instead for a custom 'come back!' branch.");
                 toggle("show progress on the dialog", wf.showProgress(),
                         b -> applyNode(x -> ((net.ledok.npcsld.dialog.node.WaitForNode) x).withShowProgress(b)));
-                text("progress label (e.g. 'Zombies slain'; blank = numbers only)", wf.progressLabel(),
+                text("progress label (Markdown, e.g. 'Zombies slain'; blank = numbers only)", wf.progressLabel(),
                         s2 -> applyNode(x -> ((net.ledok.npcsld.dialog.node.WaitForNode) x).withProgressLabel(s2)));
                 note("Draws a live bar under the player's dialog while this wait runs — '3 / 5' as they get "
                         + "there. Works with the counting conditions (break blocks, kill entities, deal damage, "
@@ -664,7 +684,7 @@ public final class Inspector extends Widget {
                     if (f.options().isEmpty()) text(f.label(), f.get().apply(value), set);
                     else resourceField(f.label(), f.get().apply(value), f.options(), set);
                 }
-                case COMPONENT -> legacyComponentField(f.label(), f.get().apply(value), set);
+                case COMPONENT -> markdownComponentField(f.label(), f.get().apply(value), set);
                 default -> text(f.label(), f.get().apply(value), set);
             }
         }
@@ -745,20 +765,29 @@ public final class Inspector extends Widget {
         stack.item(pick);
     }
 
-    /** An &-code text field plus ✎ opening the rich text editor (value round-trips as legacy codes). */
-    private void legacyComponentField(String label, String value, Consumer<String> set) {
+    /** A Markdown text field plus ✎ opening the rich text editor (the value round-trips as Markdown). */
+    /** A {@code COMPONENT} form field: its value is the component's JSON, edited as Markdown when Markdown can express it. */
+    private void markdownComponentField(String label, String json, Consumer<String> set) {
+        Optional<String> markdown = Forms.fromJson(ComponentSerialization.CODEC, json).flatMap(MarkdownText::serialize);
+        if (markdown.isEmpty()) {
+            text(label + " (JSON text component)", json, set);
+            return;
+        }
+        Consumer<String> setMarkdown = s -> set.accept(Forms.toJson(ComponentSerialization.CODEC, MarkdownText.parse(s)));
         label(label);
         Stack row = Stack.horizontal().spacing(2);
-        TextField f = new TextField(inner() - 18, value, set);
+        TextField f = new TextField(inner() - 18, markdown.get(), setMarkdown);
         f.size(inner() - 18, 16);
         row.item(f);
         Button edit = Button.of(16, "✎", null);
         edit.onClick(() -> {
             VectorCanvas c = canvas();
-            if (c != null) TextEditor.open(c, "Edit " + label, net.ledok.npcsld.util.LegacyText.toComponent(f.text()), comp -> {
-                String s = net.ledok.npcsld.util.LegacyText.toLegacy(comp).orElseGet(comp::getString);
+            // Component form fields are message action texts (the only kind there is).
+            if (c != null) TextEditor.open(c, "Edit " + label, MarkdownText.parse(f.text()),
+                    net.ledok.npcsld.util.PlaceholderCatalog.Scope.MESSAGE, comp -> {
+                String s = MarkdownText.serialize(comp).orElseGet(() -> MarkdownText.escape(comp.getString()));
                 f.text(s);
-                set.accept(s);
+                setMarkdown.accept(s);
             });
         });
         edit.size(16, 16);

@@ -197,7 +197,7 @@ public record DialogStyle(
      */
     public record Bubble(Optional<NineSlice> panel, int fill, int stroke, float strokeWidth, float cornerRadius,
                          float maxWidth, float paddingX, float paddingY, int textColor, float textScale,
-                         float tailWidth, float tailHeight, float worldScale, float yOffset) {
+                         float tailWidth, float tailHeight, float worldScale, float yOffset, int itemLight) {
         public static final Codec<Bubble> CODEC = RecordCodecBuilder.create(i -> i.group(
                 NineSlice.CODEC.optionalFieldOf("panel").forGetter(Bubble::panel),
                 COLOR.optionalFieldOf("fill", 0xF2F4F1E8).forGetter(Bubble::fill),
@@ -212,11 +212,13 @@ public record DialogStyle(
                 Codec.FLOAT.optionalFieldOf("tail_width", 6f).forGetter(Bubble::tailWidth),
                 Codec.FLOAT.optionalFieldOf("tail_height", 4f).forGetter(Bubble::tailHeight),
                 Codec.FLOAT.optionalFieldOf("world_scale", 0.02f).forGetter(Bubble::worldScale),
-                Codec.FLOAT.optionalFieldOf("y_offset", 0.95f).forGetter(Bubble::yOffset)
+                Codec.FLOAT.optionalFieldOf("y_offset", 0.95f).forGetter(Bubble::yOffset),
+                // Light level (0–15) of items drawn in the bubble: lit like their HUD icon at level/15 brightness.
+                Codec.intRange(0, 15).optionalFieldOf("item_light", 8).forGetter(Bubble::itemLight)
         ).apply(i, Bubble::new));
 
         public static final Bubble DEFAULT = new Bubble(Optional.empty(), 0xF2F4F1E8, 0xFF202328, 1, 3,
-                130, 6, 5, 0xFF202328, 1, 6, 4, 0.02f, 0.95f);
+                130, 6, 5, 0xFF202328, 1, 6, 4, 0.02f, 0.95f, 8);
     }
 
     /**
@@ -273,7 +275,7 @@ public record DialogStyle(
      * {@code in_world}: billboard above the NPC. Options force the input to be captured regardless of mode.
      */
     public record Placement(PlacementMode mode, Anchor screenAnchor, float offsetX, float offsetY, float scale,
-                            Vec3 npcOffset, float worldScale, boolean depthTest, float clampMargin) {
+                            Vec3 npcOffset, float worldScale, boolean depthTest, float clampMargin, int itemLight) {
         public static final Codec<Placement> CODEC = RecordCodecBuilder.create(i -> i.group(
                 PlacementMode.CODEC.optionalFieldOf("mode", PlacementMode.SCREEN).forGetter(Placement::mode),
                 ANCHOR.optionalFieldOf("screen_anchor", Anchor.BOTTOM_CENTER).forGetter(Placement::screenAnchor),
@@ -283,28 +285,34 @@ public record DialogStyle(
                 VEC3.optionalFieldOf("npc_offset", new Vec3(0, 2.3, 0)).forGetter(Placement::npcOffset),
                 Codec.FLOAT.optionalFieldOf("world_scale", 0.02f).forGetter(Placement::worldScale),
                 Codec.BOOL.optionalFieldOf("depth_test", false).forGetter(Placement::depthTest),
-                Codec.FLOAT.optionalFieldOf("clamp_margin", 6f).forGetter(Placement::clampMargin)
+                Codec.FLOAT.optionalFieldOf("clamp_margin", 6f).forGetter(Placement::clampMargin),
+                // Light level (0–15) of items in an in_world dialog: lit like their HUD icon at level/15 brightness.
+                Codec.intRange(0, 15).optionalFieldOf("item_light", 8).forGetter(Placement::itemLight)
         ).apply(i, Placement::new));
         public static final Placement DEFAULT = new Placement(PlacementMode.SCREEN, Anchor.BOTTOM_CENTER, 0, -40, 1,
-                new Vec3(0, 2.3, 0), 0.02f, false, 6);
+                new Vec3(0, 2.3, 0), 0.02f, false, 6, 8);
 
         public Placement withMode(PlacementMode m) {
-            return new Placement(m, screenAnchor, offsetX, offsetY, scale, npcOffset, worldScale, depthTest, clampMargin);
+            return new Placement(m, screenAnchor, offsetX, offsetY, scale, npcOffset, worldScale, depthTest, clampMargin, itemLight);
         }
         public Placement withScreenAnchor(Anchor a) {
-            return new Placement(mode, a, offsetX, offsetY, scale, npcOffset, worldScale, depthTest, clampMargin);
+            return new Placement(mode, a, offsetX, offsetY, scale, npcOffset, worldScale, depthTest, clampMargin, itemLight);
         }
         public Placement withOffset(float x, float y) {
-            return new Placement(mode, screenAnchor, x, y, scale, npcOffset, worldScale, depthTest, clampMargin);
+            return new Placement(mode, screenAnchor, x, y, scale, npcOffset, worldScale, depthTest, clampMargin, itemLight);
         }
         public Placement withScale(float s) {
-            return new Placement(mode, screenAnchor, offsetX, offsetY, s, npcOffset, worldScale, depthTest, clampMargin);
+            return new Placement(mode, screenAnchor, offsetX, offsetY, s, npcOffset, worldScale, depthTest, clampMargin, itemLight);
         }
         public Placement withNpcOffset(Vec3 o) {
-            return new Placement(mode, screenAnchor, offsetX, offsetY, scale, o, worldScale, depthTest, clampMargin);
+            return new Placement(mode, screenAnchor, offsetX, offsetY, scale, o, worldScale, depthTest, clampMargin, itemLight);
         }
         public Placement withWorldScale(float s) {
-            return new Placement(mode, screenAnchor, offsetX, offsetY, scale, npcOffset, s, depthTest, clampMargin);
+            return new Placement(mode, screenAnchor, offsetX, offsetY, scale, npcOffset, s, depthTest, clampMargin, itemLight);
+        }
+        public Placement withItemLight(int light) {
+            return new Placement(mode, screenAnchor, offsetX, offsetY, scale, npcOffset, worldScale, depthTest, clampMargin,
+                    Math.max(0, Math.min(light, 15)));
         }
     }
 

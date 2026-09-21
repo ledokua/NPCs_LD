@@ -79,17 +79,33 @@ final class FormFields {
                     stack.item(pick);
                 }
                 case COMPONENT -> {
+                    String json = f.get().apply(value);
+                    java.util.Optional<String> markdown = Forms.fromJson(net.minecraft.network.chat.ComponentSerialization.CODEC, json)
+                            .flatMap(net.ledok.npcsld.util.MarkdownText::serialize);
+                    if (markdown.isEmpty()) {
+                        // Markdown can't express it (a translation, click events…): edit the JSON component.
+                        label(stack, f.label() + " (JSON text component)");
+                        TextField t = new TextField(inner, json, apply);
+                        t.size(inner, 16);
+                        stack.item(t);
+                        break;
+                    }
+                    Consumer<String> applyMarkdown = s -> apply.accept(Forms.toJson(net.minecraft.network.chat.ComponentSerialization.CODEC,
+                            net.ledok.npcsld.util.MarkdownText.parse(s)));
                     label(stack, f.label());
                     Stack row = Stack.horizontal().spacing(2);
-                    TextField t = new TextField(inner - 18, f.get().apply(value), apply);
+                    TextField t = new TextField(inner - 18, markdown.get(), applyMarkdown);
                     t.size(inner - 18, 16);
                     row.item(t);
                     Button edit = Button.of(16, "✎", null);
+                    // Component form fields are message action texts (the only kind there is).
                     edit.onClick(() -> TextEditor.open(canvas, "Edit " + f.label(),
-                            net.ledok.npcsld.util.LegacyText.toComponent(t.text()), comp -> {
-                                String s = net.ledok.npcsld.util.LegacyText.toLegacy(comp).orElseGet(comp::getString);
+                            net.ledok.npcsld.util.MarkdownText.parse(t.text()),
+                            net.ledok.npcsld.util.PlaceholderCatalog.Scope.MESSAGE, comp -> {
+                                String s = net.ledok.npcsld.util.MarkdownText.serialize(comp)
+                                        .orElseGet(() -> net.ledok.npcsld.util.MarkdownText.escape(comp.getString()));
                                 t.text(s);
-                                apply.accept(s);
+                                applyMarkdown.accept(s);
                             }));
                     edit.size(16, 16);
                     row.item(edit);

@@ -132,7 +132,7 @@ public final class GraphEditorScreen extends CanvasScreen {
         return npc != null && npc.data().mobModel().isPresent();
     }
 
-    private @Nullable net.ledok.npcsld.npc.NpcEntity npcEntity() {
+    @Nullable net.ledok.npcsld.npc.NpcEntity npcEntity() {
         var level = Minecraft.getInstance().level;
         return npcEntityId >= 0 && level != null
                 && level.getEntity(npcEntityId) instanceof net.ledok.npcsld.npc.NpcEntity n ? n : null;
@@ -382,11 +382,11 @@ public final class GraphEditorScreen extends CanvasScreen {
         float y = 0;
         for (String id : ids) {
             boolean writable = id.startsWith(DialogManager.WORLD_NAMESPACE + ":") || id.startsWith(DialogManager.CONFIG_NAMESPACE + ":");
-            String label = writable ? id : "§7" + id + " §8(read-only)";
-            Button b = Button.of(loadListWidth, label, () -> {
+            Button b = Button.of(loadListWidth, writable ? id : "§7" + id, () -> {
                 ResourceLocation rl = ResourceLocation.tryParse(id);
                 if (rl != null) requestLoad(rl);
             }).align(TextNode.Align.LEFT);
+            if (!writable) b.secondary(Component.literal("read-only"));
             b.size(loadListWidth, 14);
             loadList.add(b).at(0, y);
             y += 16;
@@ -616,7 +616,14 @@ public final class GraphEditorScreen extends CanvasScreen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        net.ledok.npcsld.client.dialog.InlineIcons.beginFrame(); // item icons in the text editor's preview
         super.render(graphics, mouseX, mouseY, partialTick);
+        net.ledok.npcsld.client.dialog.InlineIcons.renderTooltip(graphics, font, mouseX, mouseY, node -> {
+            var hit = canvas.pick(mouseX, mouseY); // placed at 0,0 at scale 1: canvas units are GUI pixels
+            // The styled preview's canvas is drawn by a host node, not adopted: the pick ends at the host.
+            return hit != null && (hit.path().contains(node)
+                    || hit.path().stream().anyMatch(n -> n instanceof StyledPreview.Host h && h.hosts(node)));
+        });
         if (mode == Mode.GRAPH) return;
         if (canvas.hasPopup()) return; // the 3D preview and item icons would punch through open menus
         var npc = npcEntity();

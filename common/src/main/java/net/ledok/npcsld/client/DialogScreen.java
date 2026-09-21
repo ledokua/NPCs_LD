@@ -2,6 +2,8 @@ package net.ledok.npcsld.client;
 
 import net.ledok.npcsld.client.dialog.DialogPresentation;
 import net.ledok.npcsld.client.dialog.DialogStyle;
+import net.ledok.vectorlib.client.canvas.CanvasRenderContext;
+import net.ledok.vectorlib.client.canvas.TextNode;
 import net.ledok.vectorlib.client.canvas.VectorCanvas;
 import net.ledok.npcsld.network.DialogPayloads;
 import net.ledok.vectorlib.client.presentation.CanvasOverlay;
@@ -68,6 +70,7 @@ public final class DialogScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
+        net.ledok.npcsld.client.dialog.InlineIcons.beginFrame();
         presentation.tick(partialTick);
         ClientDialogState.tickAutoContinue();
         var canvas = presentation.canvas();
@@ -89,55 +92,121 @@ public final class DialogScreen extends Screen {
             case Placement.InWorld p -> throw new IllegalStateException("in_world is never blocking");
         }
         if (historyOpen) {
+            net.ledok.npcsld.client.dialog.InlineIcons.beginFrame(); // the log covers the dialog's icons
             renderHistory(g);
+            // A block line half scrolled out of the log still records its whole icon: only the visible log counts.
+            int mw = Math.min(300, width - 40), mh = Math.min(180, height - 60);
+            int lx = (width - mw) / 2, ly = (height - mh) / 2;
+            boolean inLog = mouseX >= lx && mouseX < lx + mw && mouseY >= ly && mouseY < ly + mh;
+            net.ledok.npcsld.client.dialog.InlineIcons.renderTooltip(g, font,
+                    inLog ? mouseX : Integer.MIN_VALUE, inLog ? mouseY : Integer.MIN_VALUE, historyNodes::contains);
             return;
         }
         updateHover(mouseX, mouseY);
+        net.ledok.npcsld.client.dialog.InlineIcons.renderTooltip(g, font, mouseX, mouseY, node -> underPointer(node, mouseX, mouseY));
+    }
+
+    /** Whether {@code node} is what the pointer is over in the dialog canvas (icon tooltips). */
+    private boolean underPointer(net.ledok.vectorlib.client.canvas.CanvasNode node, double mouseX, double mouseY) {
+        float cx = (float) ((mouseX - drawnAt[0]) / scale());
+        float cy = (float) ((mouseY - drawnAt[1]) / scale());
+        var hit = presentation.canvas().pick(cx, cy);
+        return hit != null && hit.path().contains(node);
     }
 
     // ---------------------------------------------------------------- history log
 
-    /** Wrapped history lines, newest at the end; rebuilt per frame (the log is small and capped). */
-    private java.util.List<net.minecraft.util.FormattedCharSequence> historyLines(int innerWidth) {
-        var lines = new java.util.ArrayList<net.minecraft.util.FormattedCharSequence>();
+    /** The log's text nodes, oldest first: each entry's speaker (when it has one), then its line. */
+    private final java.util.List<TextNode> historyNodes = new java.util.ArrayList<>();
+    /** Per node: its height plus the gap below it, measured when the nodes were built. */
+    private float[] historyHeights = new float[0];
+    private float historyTotal;
+    private int builtVersion = -1, builtWidth = -1;
+    private @org.jetbrains.annotations.Nullable Object builtLanguage;
+    private boolean builtUnicode, builtJapanese;
+
+    /**
+     * Rebuild the log's nodes and heights when a line was added, the log's width changed, or the language or font
+     * options did — never per frame. A frame then only draws the visible nodes.
+     */
+    private void buildHistory(int inner) {
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        Object language = net.minecraft.locale.Language.getInstance();
+        boolean unicode = mc.options.forceUnicodeFont().get(), japanese = mc.options.japaneseGlyphVariants().get();
+        int version = ClientDialogState.historyVersion();
+        if (version == builtVersion && inner == builtWidth && language == builtLanguage
+                && unicode == builtUnicode && japanese == builtJapanese) {
+            return;
+        }
+        builtVersion = version;
+        builtWidth = inner;
+        builtLanguage = language;
+        builtUnicode = unicode;
+        builtJapanese = japanese;
+        historyNodes.clear();
+        var heights = new java.util.ArrayList<Float>();
         for (ClientDialogState.HistoryLine h : ClientDialogState.history()) {
             if (!h.speaker().getString().isEmpty()) {
-                lines.addAll(font.split(h.speaker().copy().withStyle(net.minecraft.ChatFormatting.GOLD), innerWidth));
+                TextNode speaker = TextNode.of(h.speaker().copy().withStyle(net.minecraft.ChatFormatting.GOLD))
+                        .maxWidth(inner).color(0xFFFFFFFF).shadow(true);
+                historyNodes.add(speaker);
+                heights.add(speaker.height(font) + 1);
             }
-            lines.addAll(font.split(h.text(), innerWidth));
-            lines.add(net.minecraft.util.FormattedCharSequence.EMPTY);
+            TextNode text = TextNode.of(h.text()).maxWidth(inner).color(0xFFFFFFFF).shadow(true);
+            historyNodes.add(text);
+            // A blank line's gap after each entry, as the log always had.
+            heights.add(text.height(font) + 1 + font.lineHeight + 1);
         }
-        return lines;
+        historyHeights = new float[heights.size()];
+        historyTotal = 0;
+        for (int i = 0; i < historyHeights.length; i++) {
+            historyHeights[i] = heights.get(i);
+            historyTotal += historyHeights[i];
+        }
     }
 
     private void renderHistory(GuiGraphics g) {
         int mw = Math.min(300, width - 40);
         int mh = Math.min(180, height - 60);
         int x = (width - mw) / 2, top = (height - mh) / 2;
+        g.pose().pushPose();
+        // Above the dialog's own item icons, which vanilla draws well in front of the surface they sit on.
+        g.pose().translate(0, 0, net.ledok.vectorlib.client.canvas.VectorCanvas.POPUP_Z);
+        renderHistoryPanel(g, x, top, mw, mh);
+        g.pose().popPose();
+    }
+
+    private void renderHistoryPanel(GuiGraphics g, int x, int top, int mw, int mh) {
         g.fill(0, 0, width, height, 0x90000000);
         g.fill(x - 5, top - 5, x + mw + 5, top + mh + 5, 0xF0100010);
         g.renderOutline(x - 5, top - 5, mw + 10, mh + 10, 0xFF8A7A60);
 
-        var lines = historyLines(mw - 8);
-        int lineH = font.lineHeight + 1;
-        int visible = (mh - 8) / lineH;
-        int maxScroll = Math.max(0, lines.size() - visible);
+        int inner = mw - 8;
+        buildHistory(inner);
+        // Lines are as tall as their text — headings, sizes, a picture or item on a line of its own: scrolling goes by pixels.
+        int maxScroll = (int) Math.ceil(Math.max(0, historyTotal - (mh - 8)));
         historyScroll = net.minecraft.util.Mth.clamp(historyScroll, 0, maxScroll);
         // Scroll 0 pins the view to the newest lines at the bottom; scrolling walks back in time.
-        int first = Math.max(0, lines.size() - visible - historyScroll);
+        float y = top + 4 - (maxScroll - historyScroll);
         g.enableScissor(x, top, x + mw, top + mh);
-        int y = top + 4;
-        for (int i = first; i < Math.min(lines.size(), first + visible); i++) {
-            g.drawString(font, lines.get(i), x + 4, y, 0xFFFFFF);
-            y += lineH;
+        CanvasRenderContext ctx = CanvasRenderContext.hud(g);
+        for (int i = 0; i < historyNodes.size(); i++) {
+            float h = historyHeights[i];
+            if (y + h > top && y < top + mh) {
+                TextNode node = historyNodes.get(i);
+                node.at(x + 4, Math.round(y));
+                node.render(ctx);
+            }
+            y += h;
         }
+        ctx.flush(); // text and images are batched: drawn now, while the scissor still clips them to the log
         g.disableScissor();
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double dx, double dy) {
         if (historyOpen) {
-            historyScroll += (int) Math.signum(dy) * 3;
+            historyScroll += (int) Math.signum(dy) * 3 * (font.lineHeight + 1);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, dx, dy);

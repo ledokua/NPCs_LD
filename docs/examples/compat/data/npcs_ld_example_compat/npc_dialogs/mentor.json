@@ -9,9 +9,7 @@
         "x": 0,
         "y": 0
       },
-      "text": {
-        "text": "Welcome, apprentice. What do you need?"
-      }
+      "text": "Welcome, apprentice. What do you need?"
     },
     {
       "id": "opt_spell",
@@ -20,9 +18,7 @@
         "x": 320,
         "y": -160
       },
-      "text": {
-        "text": "Teach me fire."
-      }
+      "text": "Teach me fire."
     },
     {
       "id": "cond_no_fire",
@@ -80,9 +76,7 @@
         "y": -160
       },
       "auto_continue": 60,
-      "text": {
-        "text": "Feel the warmth. Use it wisely."
-      }
+      "text": "Feel the warmth. Use it wisely."
     },
     {
       "id": "opt_points",
@@ -91,9 +85,7 @@
         "x": 320,
         "y": 0
       },
-      "text": {
-        "text": "I have nothing left to spend."
-      }
+      "text": "I have nothing left to spend."
     },
     {
       "id": "cond_broke",
@@ -144,9 +136,7 @@
         "x": 320,
         "y": 160
       },
-      "text": {
-        "text": "I found the lost amulet."
-      }
+      "text": "I found the lost amulet."
     },
     {
       "id": "cond_quest",
@@ -194,9 +184,7 @@
         "x": 320,
         "y": 320
       },
-      "text": {
-        "text": "Nothing today."
-      }
+      "text": "Nothing today."
     }
   ],
   "edges": [

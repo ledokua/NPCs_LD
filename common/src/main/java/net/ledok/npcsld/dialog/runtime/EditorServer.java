@@ -52,6 +52,43 @@ public final class EditorServer {
         }
     }
 
+    /** UTF-8 worst case per {@link EditorPayloads.LangTable} chunk: far under the 1 MiB custom payload limit. */
+    static final int LANG_CHUNK_BYTES = 256 * 1024;
+
+    /** The editing client asked for the server's npc_lang table (its {t:} picker and preview), in its language. */
+    public static void sendLang(ServerPlayer player) {
+        if (!player.hasPermissions(2)) return;
+        for (EditorPayloads.LangTable chunk : langChunks(net.ledok.npcsld.dialog.ServerLang.get().tableFor(player), LANG_CHUNK_BYTES)) {
+            DialogNetwork.INSTANCE.sendToPlayer(player, chunk);
+        }
+    }
+
+    /**
+     * The table as payload chunks of at most {@code maxBytes} (UTF-8 worst case), first and last flagged; an empty
+     * table is one empty chunk. Entries a payload cannot carry (see {@link EditorPayloads.LangTable}) are skipped.
+     */
+    static java.util.List<EditorPayloads.LangTable> langChunks(java.util.Map<String, String> table, int maxBytes) {
+        java.util.List<EditorPayloads.LangTable> out = new java.util.ArrayList<>();
+        java.util.List<String> keys = new java.util.ArrayList<>(), values = new java.util.ArrayList<>();
+        int bytes = 0;
+        for (var e : table.entrySet()) {
+            String key = e.getKey(), value = e.getValue();
+            if (key.length() > EditorPayloads.LangTable.MAX_KEY || value.length() > EditorPayloads.LangTable.MAX_VALUE) continue;
+            int size = (key.length() + value.length()) * 3 + 10;
+            if (!keys.isEmpty() && bytes + size > maxBytes) {
+                out.add(new EditorPayloads.LangTable(keys, values, out.isEmpty(), false));
+                keys = new java.util.ArrayList<>();
+                values = new java.util.ArrayList<>();
+                bytes = 0;
+            }
+            keys.add(key);
+            values.add(value);
+            bytes += size;
+        }
+        out.add(new EditorPayloads.LangTable(keys, values, out.isEmpty(), true));
+        return out;
+    }
+
     /** The editing client asked for every dialog id (the Load… list). Writable ids sort first. */
     public static void sendDialogList(ServerPlayer player) {
         if (!player.hasPermissions(2)) return;

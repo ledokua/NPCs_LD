@@ -121,6 +121,7 @@ public final class GraphView extends CanvasGroup implements Interactive {
     // ---------------------------------------------------------------- build
 
     public void rebuild() {
+        trackGroupCamera();
         if (entry != null) { entryX = entry.transform.x; entryY = entry.transform.y; }
         nodes.clear();
         widgets.clear();
@@ -166,6 +167,32 @@ public final class GraphView extends CanvasGroup implements Interactive {
         keep.addAll(railPins.keySet());
         selection.retainAll(keep);
         wpSelection.retainAll(waypoints.keySet());
+    }
+
+    /** Cameras of the levels above, saved on the way into a group (index = that level's depth). */
+    private final List<float[]> savedCameras = new ArrayList<>();
+    private int lastDepth;
+
+    /**
+     * Entering a group starts the view centered on the world origin — Ctrl+G recenters a group's content
+     * around it, so that is where the nodes are — instead of inheriting whatever spot of the outer graph
+     * was on screen. Going back restores the outer camera exactly as it was left, zoom and all.
+     */
+    private void trackGroupCamera() {
+        int depth = model.path().size();
+        if (depth > lastDepth) {
+            while (savedCameras.size() > lastDepth) savedCameras.remove(savedCameras.size() - 1);
+            savedCameras.add(new float[] { world.transform.x, world.transform.y, world.transform.scaleX, gridOx, gridOy });
+            world.transform.translate(viewWidth / 2, viewHeight / 2); // origin to the view center, zoom kept
+        } else if (depth < lastDepth) {
+            if (depth < savedCameras.size()) {
+                float[] cam = savedCameras.get(depth);
+                world.transform.translate(cam[0], cam[1]).scale(cam[2]);
+                gridOx = cam[3]; gridOy = cam[4];
+            }
+            while (savedCameras.size() > depth) savedCameras.remove(savedCameras.size() - 1);
+        }
+        lastDepth = depth;
     }
 
     static boolean isPin(GraphNode n) {
@@ -917,9 +944,9 @@ public final class GraphView extends CanvasGroup implements Interactive {
         } else {
             menu.item("Open", () -> openNode(w.node().id()));
         }
-        menu.item("Copy", this::copySelection)
-                .item("Cut", this::cutSelection)
-                .item("Delete", this::deleteSelected)
+        menu.item("Copy", "Ctrl+C", this::copySelection)
+                .item("Cut", "Ctrl+X", this::cutSelection)
+                .item("Delete", "Del", this::deleteSelected)
                 .item("Disconnect all", () -> {
                     DialogGraph g = model.graph();
                     for (Edge e : g.outgoing(w.node().id())) g = g.withoutEdge(e);
@@ -944,7 +971,7 @@ public final class GraphView extends CanvasGroup implements Interactive {
         for (NodeFactory.Entry e : NodeFactory.PALETTE) {
             if (NodeFactory.availableAt(e.type(), insideGroup)) menu.item("Add " + e.label(), () -> addNodeAt(e.type(), w[0], w[1]));
         }
-        if (model.hasClipboard()) menu.item("Paste", () -> selectCreated(model.pasteAt(w[0], w[1])));
+        if (model.hasClipboard()) menu.item("Paste", "Ctrl+V", () -> selectCreated(model.pasteAt(w[0], w[1])));
         menu.item("Reset view", () -> { world.transform.translate(40, 40).scale(1); gridOx = gridOy = 0; });
         menu.open(c, rootX, rootY);
     }

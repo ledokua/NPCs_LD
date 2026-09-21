@@ -94,7 +94,7 @@ Two edges with identical `from/from_port/to/to_port` are the same connection; a 
   "title": "Minimal",
   "nodes": [
     { "type": "npcs_ld:dialog", "id": "hello", "pos": {"x":0,"y":0},
-      "text": "Hi, {player}!" },                                  // text = Component: plain string OK
+      "text": "Hi, **{player}**!" },                              // text = Markdown string or text-component object
     { "type": "npcs_ld:option", "id": "o_yes", "pos": {"x":260,"y":-60}, "text": "Yes" },
     { "type": "npcs_ld:option", "id": "o_no",  "pos": {"x":260,"y":60},  "text": "No" },   // shown below o_yes (larger y)
     { "type": "npcs_ld:condition", "id": "c_rich", "pos": {"x":260,"y":140},
@@ -137,8 +137,8 @@ Standard names: `in`, `out`, `next`, `options`, `true`, `false`, `value`, `input
 
 | key | type | required | default |
 |---|---|---|---|
-| `text` | Component (string or text-component JSON) | yes | — |
-| `speaker` | Component | no | NPC display name |
+| `text` | Markdown string or text-component JSON | yes | — |
+| `speaker` | Markdown string or text-component JSON | no | NPC display name |
 | `style` | ResourceLocation string (style id, e.g. `"npcs_ld:holo"`) | no | NPC default style |
 | `presentation` | `"screen"` \| `"world_anchored"` \| `"in_world"` \| `"pinned"` | no | style's placement mode |
 | `priority` | int | no | `0` |
@@ -147,14 +147,14 @@ Standard names: `in`, `out`, `next`, `options`, `true`, `false`, `value`, `input
 Ports: in `in` (flow, multi); out `options` (flow, multi), `next` (flow, single).
 - `presentation` is validated by the codec (`DialogNode.PRESENTATIONS`); any other string fails to parse.
 - `style` references a style loaded from `assets/<ns>/npc_styles/*.json` or client `config/npcs_ld/styles/**`; unknown ids log a warning and fall back to the default style.
-- `text`/`speaker` accept `{player}`, `{t:lang.key}` placeholders and text-component objects.
+- `text`/`speaker` are [Markdown](#text-formatting-markdown) with `{player}`, `{t:lang.key}` placeholders, or text-component objects. Headings and `{size:}` apply in `text`; in `speaker` they are drawn at normal size + validator WARNING.
 - `auto_continue` counts from when the text finished typing, only when no enabled option exists.
 
 ### `npcs_ld:option` — a player choice
 
 | key | type | required | default |
 |---|---|---|---|
-| `text` | Component | yes | — |
+| `text` | Markdown string or text-component JSON (one line: headings and sizes drawn at normal size + WARNING) | yes | — |
 | `lock_mode` | `"hide"` \| `"disable"` | no | `"hide"` |
 
 Ports: in `in` (flow, multi); out `next` (flow, single).
@@ -202,9 +202,9 @@ Ports: in `in`; out `next` (single).
 | `condition` | single condition object (legacy) | no | — |
 | `mode` | `"all"` \| `"any"` | no | `"all"` |
 | `timeout_ticks` | int 0..72000 | no | `0` = wait forever |
-| `abandon_radius` | double 0..1024 | no | `0` = off |
+| `abandon_radius` | double 0..1024 | no | `0` = off (a respawn outside it doesn't count as leaving until the player comes back inside) |
 | `show_progress` | bool | no | `false` |
-| `progress_label` | string | no | `""` |
+| `progress_label` | Markdown string (one line: headings and sizes drawn at normal size + WARNING) | no | `""` |
 
 Ports: in `in`; out `success` (single), `timeout` (single).
 `condition` (singular) is read only when `conditions` is empty/absent; the editor always writes `conditions`. Writing both = `conditions` wins. Only one client-reported condition (`key` / `screen_open`) per wait_for is allowed — a second one is a validator ERROR.
@@ -253,7 +253,7 @@ Ports: out `next` (single) only. Starts the NPC's idle loop (no player). Top-lev
 
 | key | type | required | default |
 |---|---|---|---|
-| `text` | Component | yes | — |
+| `text` | Markdown string or text-component JSON | yes | — |
 | `duration` | int 0..6000 | no | `0` (derive from text length, 60..200 ticks) |
 | `range` | float 1..128 | no | `32.0` |
 | `style` | ResourceLocation string | no | NPC's dialog style |
@@ -297,7 +297,21 @@ Input pin: out `out` (flow multi, or bool multi). Output pin: in `in` (flow mult
 | into/out of a group | port name = pin id inside the group |
 | entry filtered by state | `"entries":[{"target":"cond"}]`, then `cond.true/false → dialog nodes` |
 
-Text fields (`text`, `speaker` on dialog; `text` on option/bubble) are Minecraft `Component`s: a bare JSON string is accepted; objects like `{"text":"..","color":"gold"}` also work. `note.text`, `wait_for.progress_label`, `group.title`, `title`, `comment` are plain strings.
+Text fields (`text`, `speaker` on dialog; `text` on option/bubble; `message.text`; `npc.name`) are Markdown strings (below) or vanilla text-component objects/arrays. `wait_for.progress_label` is a Markdown string. `note.text`, `group.title`, `title`, `comment` are plain strings.
+
+### Text formatting (Markdown)
+
+Applies to every text field above, to `wait_for.progress_label`, and to `{t:}` values (npc_lang tables; the client's lang files, for `{t:}` keys only). `MarkdownText` parses, `Codecs.TEXT` is the codec.
+
+- **Emphasis:** `**bold**`, `*italic*`, `***bold italic***`, `__underline__`, `~~strikethrough~~`, `||obfuscated||`. A `*` run of 1–3 and a `_`/`~`/`|` run of exactly 2 is a marker; any other run is literal (single `_` never styles: `snake_case`, `x_x`). An opening marker must be followed by a non-space, a closing one preceded by a non-space (skipping matched span tokens); a marker that can do neither is literal. Markers pair within one line only; unmatched markers are literal. Overlaps nest: a closer discards the openers opened after its match (`**a *b** c*` → bold `a *b`, then literal ` c*`); `*` and `**` never pair with each other, `***` pairs with either and splits (`***a** b*` → `a` bold italic, ` b` italic).
+- **Spans:** `{#rrggbb}` (6 hex digits, any case) and `{size:N}` (`N` = 1–4 digits with optional 1–4 decimals) open, `{/}` closes the innermost open span of either kind. Spans may run across newlines; the innermost color and the innermost size win (sizes don't multiply). An opener never closed and a `{/}` closing nothing stay literal + WARNING; `{#ff88}`-style colors and `{size:big}`-style sizes stay literal + WARNING; a size outside 0.5–4 is kept, clamped when drawn + WARNING.
+- **Headings:** a line starting exactly `# ` (2×), `## ` (1.5×), `### ` (1.25×) or `-# ` (0.75×, color blended 40% toward grey unless the run has its own color) is a heading; the marker and one space are removed and the rest of the line up to the newline is sized. `#Title`, `####`, ` # x` (leading space), `\# x` and `#` elsewhere are literal. A `{size:}` span inside a heading line overrides the heading's scale; `-#` subtext stays muted. Headings don't imply bold.
+- **Where sizes apply:** dialog `text`, bubble `text` (and the history log / editor previews). In option `text`, `speaker` and `progress_label` → normal size + WARNING; in `message.text` → normal size + WARNING; in `npc.name` → normal size (name tags). Sizes travel as a `Style` insertion `npcs_ld:size|<h1|h2|h3|sub>|<value>`, which vanilla ignores.
+- **Escapes:** `\*` `\_` `\~` `\|` `\{` `\#` `\\`; a backslash before anything else is literal (`C:\dir`). An escaped `{` is its own text node, so `\{player}` shows `{player}` and is never filled.
+- **Legacy `§` codes are dropped:** a `§` and the character after it (just the `§` before a newline or at the end) are removed when a text is read — in Markdown strings, `{t:}` values and the literal strings of component objects — and never style anything. Markers on either side of one still pair (`**§cBold**` → bold `Bold`).
+- **Placeholders are opaque:** `{name}`, `{name:arg}`, `{name|a|b}` (e.g. `{t:a**b}`, `{item:#minecraft:logs|x12}`, `{image:ns:p|64x64}`, `{player_head|32x32}`, `{npc_head|left}`) are never parsed as Markdown inside. Not supported, kept literal: lists, links, code spans, quotes, rules.
+- **Canonical form** (what the editor and exports write): colors lowercase `{#rrggbb}` (named colors as hex); spans closed at each line end and reopened on the next line, after its heading marker; a size span always outside a color span; emphasis markers opened longest-interval first (ties **B I U S O**); escapes only where needed — `\` and `*` always, `_` `~` `|` next to the same character, `{` where it would start a span, a `{/}` or a placeholder split by formatting, `#`/`-#` that would read as a heading; `{size:}` values canonical (`1.50` → `1.5`). The writer re-parses its output and falls back to JSON on any difference.
+- **JSON fallback:** a text Markdown can't express — `translate`/`keybind`/`score`/`selector`/`nbt` contents, `clickEvent`, `hoverEvent`, `font`, `insertion`, a heading on part of a line, emphasis starting or ending on a space — is written as the vanilla component object (a plain-literal fallback is written as `{"text": …}`, never a bare string). Only a field whose whole value is a string is Markdown: **inside a JSON component object or array, strings are plain text** (`{"text":"**x**"}` is the literal `**x**`, written back as `"\\*\\*x\\*\\*"`). In NBT (entity data) a Markdown name is a string tag.
 
 Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase constant names (`Codecs.lowercaseEnum`).
 
@@ -331,6 +345,7 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - passive_entry inside a group; passive_entry `next` unwired; more than one passive_entry
 - input/output pins at root level; group with no pins
 - node unreachable via flow edges from any entry / passive_entry (root) or flow input pin (group). Exempt: notes, nodes whose outgoing edges carry booleans, bool pins.
+- text Markdown ([Text formatting](#text-formatting-markdown)): a color or size span never closed; a `{/}` closing nothing; a malformed `{#…}` color or `{size:…}`; a size outside 0.5–4; a heading, subtext or `{size:}` in option text, `speaker`, `progress_label` or `message.text` (drawn at normal size). Unclosed `*`/`**` markers are not reported (a literal star is normal text).
 
 Not checked anywhere: unknown `style` ids (client warning at display time only).
 
@@ -373,7 +388,7 @@ Every key string is quoted exactly as the codec declares it.
 
 **Client-reported** (`ClientCondition`): `key`, `screen_open`. Shipped to the client inside a wait_for; only one per wait_for (validator ERROR otherwise). Elsewhere always false.
 
-**Placeholders** (server-side; dialog text, `message.text`, `run_command.command`, `progress_label`): `{player}`, `{player_uuid}`, `{npc}`, `{npc_uuid}`, `{x}` `{y}` `{z}`, `{t:some.lang.key}`. Client-side, in dialog text: `{key:key.inventory}`.
+**Placeholders** (server-side; dialog text, `message.text`, `run_command.command`, `progress_label`): `{player}`, `{player_uuid}`, `{npc}`, `{npc_uuid}`, `{x}` `{y}` `{z}`, `{t:some.lang.key}`. Client-side, in dialog text (lines, options, speaker, bubbles, `progress_label`): `{key:key.inventory}`, `{item:minecraft:diamond_sword}` (inline icon). `{item:#minecraft:logs}` names an item tag: the icon cycles through its items once a second; in `message.text` it becomes the tag's name (client translation `tag.item.<ns>.<path>`, else `#id`) with its items on hover; an unknown or empty tag → left as written + validator WARNING (datapack dialogs are judged once the server has bound tags, at startup and after each `/reload`; a tag `/reload` removed counts as unknown). `{item:}` arguments follow `|` in any order and are recognized by shape: `x12` count (drawn after the icon), `light0`–`light15` light level where the item is drawn in the world (speech bubbles, `in_world` dialogs: shaded like its HUD icon at level/15 brightness; unwritten → the resource-pack style's `bubble.item_light` / `placement.item_light`, default 8; in `message.text` no effect + validator WARNING), `64x64` size and `left`/`center`/`right`/`fit` position (make it a block, below); anything else → validator WARNING. Unknown id or malformed placeholder → left as written + validator WARNING. In `message.text` `{item:}` becomes the item's hoverable `[Name]`. `{image:minecraft:item/diamond_sword}` (client-side, dialog text only): an inline texture at line height, as wide as its aspect makes it (at most 128 px); the id is a texture path in which `textures/` and `.png` may be left out (`minecraft:textures/item/diamond_sword.png` is the same); animated textures (`.png.mcmeta`) play; a texture the client's resource packs lack → left as written (the server cannot check textures). `{image:}` arguments: `64x64` size and `left`/`center`/`right`/`fit` position (make it a block, below); anything else, a count included → validator WARNING. Invalid path or malformed placeholder → left as written + validator WARNING; in `message.text` → left as written + validator WARNING. `{player_head}` (client-side, dialog text only; no id): the viewing client's own player face — the skin's 8×8 face (UV 8,8) with the hat layer (UV 40,8) over it — as a square inline image at line height; each viewer sees their own head (in a bubble too), read from their skin at draw time (the default skin until theirs has loaded, or with no player). The server leaves it untouched. Arguments: `64x64` size and `left`/`center`/`right`/`fit` position (make it a block, below; an unsized head block is 16×16); anything else, a count or light included → validator WARNING. Malformed placeholder → left as written + validator WARNING; in `message.text` → left as written + validator WARNING. `{npc_head}` (client-side, dialog text only; no id): the face of the NPC who is talking, drawn and written exactly like `{player_head}` (same UVs, arguments, block size and warnings; chat messages "cannot show NPC heads"), but the same for every viewer. Which NPC: the conversation's NPC (`npcEntityId`) for dialog `text`, options, `speaker`, `progress_label` and the history log; the bubble's own NPC in bubble `text`; the edited NPC in the editor's previews. The client takes the NPC's `skin` and `model` when the text is displayed and carries them in the glyph, so the history log keeps the face after the NPC unloads; the texture is looked up when drawn (the default skin until a `player`/`url` skin has loaded). An NPC with `mob_model` still shows its `skin` setting's face. No NPC (a dialog opened by command, the entity not loaded on the client, an editor without an NPC) → the default skin's (Steve's) face. The server leaves it untouched (`{npc}` is filled, `{npc_head}` is not), in `{t:}` values too. **Blocks:** an `{item:}`, `{image:}`, `{player_head}` or `{npc_head}` with a size and/or position, in wrapped dialog text (dialog `text`, bubble `text`, and the history log), gets a line of its own — line breaks are added around it unless the text already breaks there, and spaces next to it are dropped. Size `WxH` is in the text's unscaled pixels (unwritten: the texture's frame size; items 16×16); position `center` (default), `left`, `right`, or `fit` (width = the text's wrap width, height following the written size's ratio or the texture's aspect); a block wider than the wrap width shrinks proportionally; a block item's count > 1 is drawn at its bottom-right corner. In one-line text (option `text`, `speaker`, `progress_label`) sizes and positions are ignored — drawn inline — + validator WARNING; in `message.text` they have no effect + validator WARNING.
 
 **`{t:...}` lookup order**: `config/npcs_ld/lang/<locale>.json` (wins; reloaded by `/npcs_ld dialogs reload`), then datapack `data/<any_ns>/npc_lang/<locale>.json`; fallback locale `en_us`.
 
@@ -415,7 +430,7 @@ Every key string is quoted exactly as the codec declares it.
 - `teleport` — `{"target": "player", "x": 100.5, "y": 64.0, "z": -20.5}`; same dimension only.
 - `xp` — `{"amount": 5, "unit": "levels"}`; `unit`: `points` (default) | `levels`; negative takes.
 - `clear_item` (alias `take_item`) — `{"item": "minecraft:carrot", "count": 8, "match_data": false, "data": {}, "to": "destroy"}`; `to`: `destroy` | `drop`.
-- `message` — `{"text": "Well done, {player}!", "display": "actionbar"}`; `display`: `chat` (default) | `actionbar` | `title`.
+- `message` — `{"text": "Well **done**, {player}!", "display": "actionbar"}`; `display`: `chat` (default) | `actionbar` | `title`. Sent to the client, which resolves `{t:}` keys the server doesn't know from its own lang files (an `{item:}` in such a value becomes the item's hoverable `[Name]` there) and drops headings/sizes (normal size + WARNING).
 - `advancement` — `{"advancement": "minecraft:story/root", "revoke": false}`.
 - `flag` — `{"op": "set", "key": "bram_quest", "value": "started"}`; `op`: `set` (default), `add`, `subtract`, `clear`; `value` default `"true"`.
 - `close_screen` — closes the player's current client screen, never the dialog.
@@ -428,14 +443,14 @@ Every key string is quoted exactly as the codec declares it.
 - **FTB Quests** — conditions `ftbquests:quest` / `task` (`{"quest"|"task": "<hex>", "state": "completed"|"started"|"available"}`), `reward_claimed` (`{"scope": "reward"|"quest", "code": "<hex>"}`); actions `complete` / `reset` (`{"target": "quest"|"task"|"chapter", "code"}` — `chapter` completes/resets every quest in it), `claim_reward` (`{"code"}`), `open_book` (`{"quest": ""}`). Also FTB task type `npcs_ld:talk_to_npc`.
 - **Open Parties & Claims** — conditions `openpartiesandclaims:in_claim` (`whose`: `any`, `own`, `party`, `ally`, `server`, `wilderness`), `claim_count` (**counting**, `amount`, `forceload`), `chunks_claimed` (**counting, wait-for-only**, `amount`); actions `bonus_claims` (`claims`, `forceloads` deltas), `unclaim_all` (`dimension`, `""` = all).
 - **Pufferfish Skills** — conditions `puffish_skills:skill` (`category`, `skill`, `unlocked` default true), `category` (`category`), `points` (`category`, `kind`: `left`|`total`|`spent`|`level`|`xp`, `min` default 0, `max` default MAX); actions `set_skill` (`category`, `skill`, `unlock`), `give` (`category`, `unit`: `points`|`xp`|`percent_of_level`, `amount` double), `category` (`category` optional, `op`: `unlock`|`lock`|`reset_skills`|`open_screen`).
-- **Spell Engine** — conditions `spell_engine:has_spell` (`spells`, `where`: `any`|`held`|`spell_book`, `match`: `any`|`all`|`at_least`, `required`), `spell_count` (**counting**, `where`, `amount`), `cast_spell` (**counting, wait-for-only**, `spells`, `amount`); action `set_spell` (`spells`, `where` default `spell_book`, `add` default true).
+- **Spell Engine** — conditions `spell_engine:has_spell` (`spells`, `where`: `any`|`held`|`spell_book`, `match`: `any`|`all`|`at_least`, `required`), `spell_count` (**counting**, `where`, `amount`), `cast_spell` (**counting, wait-for-only**, `spells`, `amount`), `bind_spell` (**counting, wait-for-only**, `spells`, `pool` `""` = any, `complete` default false, `amount`; Spell Engine 1.10.7+ — counts binds at the Spell Binding Table only, the level-up choice screen never counts); action `set_spell` (`spells`, `where` default `spell_book`, `add` default true).
 - **Waystones** — conditions `waystones:activated` (`name`, `""` = any), `activated_count` (**counting**, `amount`), `teleported` (**counting, wait-for-only**, `name`, `amount`); actions `activate` (`name`, `activate` default true), `warp` (`name`, `free` default true).
 - **Economy_LD** (Fabric only) — condition `economy_ld:balance` `{"min": 0, "max": 9223372036854775807}`: longs, `min` default 0, `max` default `Long.MAX_VALUE` (unbounded when omitted; `"max": 0` means "at most 0"); unknown/uncached balance → false. `bought` (**counting, wait-for-only**, `item` optional, `amount`). Action `economy_ld:balance` `{"op": "give"|"take"|"set", "amount": 100}` (`take` with insufficient funds does nothing).
 - **Trinkets** (Fabric only) — slot spec `"hand/ring"`, `"ring"`, `"hand"`, `""` = everything. Condition `trinkets:equipped` (`slot`, `item` optional, `count`, `match_data`, `data`); actions `give` (`item` id only, `slot`, `count` 1–99, `data`), `clear` (`slot`, `item` optional, `to`: `destroy`|`inventory`|`drop`), `modify_slots` (`slot` required, `key` default `"dialog"`, `amount` -100..100 default 1).
 
 ## 4. Summary
 
-**Counting (progress-capable):** `npcs_ld:block_broken`, `entity_killed`, `item_used`, `damage_dealt`*, `openpartiesandclaims:claim_count`, `chunks_claimed`*, `spell_engine:spell_count`, `cast_spell`*, `waystones:activated_count`, `teleported`*, `economy_ld:bought`*.
+**Counting (progress-capable):** `npcs_ld:block_broken`, `entity_killed`, `item_used`, `damage_dealt`*, `openpartiesandclaims:claim_count`, `chunks_claimed`*, `spell_engine:spell_count`, `cast_spell`*, `bind_spell`*, `waystones:activated_count`, `teleported`*, `economy_ld:bought`*.
 **Wait-For-only** (`*` above, plus `npcs_ld:talked_again`).
 **Client-reported:** `npcs_ld:key`, `npcs_ld:screen_open`.
 
@@ -448,7 +463,7 @@ Every key string is quoted exactly as the codec declares it.
 5. `weather: "clear"` is `!isRaining()`; `"rain"` is also true during thunder ("rain but not thunder" cannot be expressed).
 6. `set_pose.pose` values other than `standing|sitting|custom` are treated as a saved-pose name and apply `data` wholesale.
 7. `damage_dealt.hp` is whole HP in JSON; internal tally is tenths.
-8. `message.text` accepts a plain string or a full JSON text component; `run_command.command` and `progress_label` are plain strings.
+8. `message.text` accepts a Markdown string or a full JSON text component (inside which strings are plain text); `progress_label` is a Markdown string; `run_command.command` is a plain string (`{t:}` values are stripped of formatting there).
 9. A wait containing any counting or client condition always arms (never pre-passes).
 
 # Part 3 — NPC presets, NpcData, poses, commands
@@ -496,7 +511,7 @@ Equipment items (vanilla `ArmorItems`/`HandItems` NBT — presets carry only `hi
 
 ```json
 {
-  "name": { "text": "Bram", "color": "gold" }, "name_visible": true,
+  "name": "{#ffaa00}Bram{/}", "name_visible": true,
   "skin": { "type": "default", "name": "sunny" }, "model": "auto",
   "pose": { "kind": "standing" }, "dialog": "world:bram", "style": "npcs_ld:parchment",
   "invulnerable": true, "scale": 1.0, "no_gravity": false, "silent": false,
@@ -506,7 +521,7 @@ Equipment items (vanilla `ArmorItems`/`HandItems` NBT — presets carry only `hi
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `name` | text component | `{"text":"NPC"}` | Also the entity's CustomName. |
+| `name` | Markdown string or text-component JSON | `"NPC"` | Also the entity's CustomName, with headings and sizes dropped (name tags draw normal size). |
 | `name_visible` | bool | `true` | |
 | `skin` | `{"type":"default","name":"steve"}` \| `{"type":"player","name":"Notch"}` \| `{"type":"url","url":"https://…/skin.png"}` | default steve | Bundled names: `steve alex ari efe kai makena noor sunny zuri`. |
 | `model` | `auto` \| `classic` \| `slim` | `auto` | |
@@ -533,9 +548,9 @@ Not in NpcData: attributes other than scale (health 20, speed 0.25, knockback re
 
 ```
 /npcs_ld npc spawn                                   default NPC 2 blocks ahead of the player, facing them
-/npcs_ld npc spawn <name…>                           greedy string → literal (uncoloured) name
+/npcs_ld npc spawn <name…>                           greedy string, parsed as Markdown
 /npcs_ld npc spawn preset <preset>                   ResourceLocation arg: npcs_ld_example:guide or quests/mayor, unquoted
-/npcs_ld npc set <npc> name <component>              "Bob" or {"text":"Bob","color":"gold"}
+/npcs_ld npc set <npc> name <name…>                  greedy string, parsed as Markdown: Bob or {#ffaa00}**Bob**{/}
 /npcs_ld npc set <npc> skin default <name> | player <playername> | url <url…>
 /npcs_ld npc set <npc> model auto|classic|slim
 /npcs_ld npc set <npc> dialog <id> | none

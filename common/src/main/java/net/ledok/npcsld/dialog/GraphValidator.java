@@ -46,8 +46,17 @@ public final class GraphValidator {
      *                               it are flagged. Pass 4 to skip the check.
      */
     public static List<Problem> validate(DialogGraph graph, int maxGrantablePermission) {
+        return validate(graph, maxGrantablePermission, true);
+    }
+
+    /**
+     * @param checkItemTags false while item tags are not bound yet: a datapack load validates before the tags loading
+     *                      with it are bound, so {@code {item:#tag}} is left unjudged (see
+     *                      {@link DialogManager#onTagsLoaded}).
+     */
+    public static List<Problem> validate(DialogGraph graph, int maxGrantablePermission, boolean checkItemTags) {
         List<Problem> out = new ArrayList<>();
-        validate(graph, "", true, maxGrantablePermission, out);
+        validate(graph, "", true, maxGrantablePermission, checkItemTags, out);
         return out;
     }
 
@@ -64,7 +73,26 @@ public final class GraphValidator {
         try { return Integer.parseInt(port.substring(3)) - 1; } catch (NumberFormatException e) { return -1; }
     }
 
-    private static void validate(DialogGraph g, String path, boolean root, int maxPerm, List<Problem> out) {
+    /** Placeholder and Markdown mistakes in one text, judged for where it is shown. */
+    private static void textProblems(net.minecraft.network.chat.Component text, net.ledok.npcsld.util.PlaceholderArgs.Surface surface,
+                                     boolean checkTags, String nodeId, String path, List<Problem> out) {
+        for (String problem : net.ledok.npcsld.util.ItemPlaceholders.problems(text, checkTags, surface)) {
+            out.add(new Problem(Severity.WARNING, nodeId, path, problem));
+        }
+        for (String problem : net.ledok.npcsld.util.ImagePlaceholders.problems(text, surface)) {
+            out.add(new Problem(Severity.WARNING, nodeId, path, problem));
+        }
+        for (var kind : net.ledok.npcsld.util.HeadPlaceholders.Kind.values()) {
+            for (String problem : net.ledok.npcsld.util.HeadPlaceholders.problems(text, surface, kind)) {
+                out.add(new Problem(Severity.WARNING, nodeId, path, problem));
+            }
+        }
+        for (String problem : net.ledok.npcsld.util.MarkdownText.problems(text, surface)) {
+            out.add(new Problem(Severity.WARNING, nodeId, path, problem));
+        }
+    }
+
+    private static void validate(DialogGraph g, String path, boolean root, int maxPerm, boolean checkTags, List<Problem> out) {
         Map<String, GraphNode> nodes = g.nodes();
 
         if (nodes.isEmpty()) {
@@ -113,6 +141,26 @@ public final class GraphValidator {
 
         // Per-node checks.
         for (GraphNode n : nodes.values()) {
+            // Where a text is shown decides what a sized placeholder does: a line of its own in wrapped dialog text, inline
+            // in one-line text, nothing in vanilla chat (where items become names and images cannot show at all).
+            var wrapped = net.ledok.npcsld.util.PlaceholderArgs.Surface.BLOCKS;
+            var oneLine = net.ledok.npcsld.util.PlaceholderArgs.Surface.LINE;
+            if (n instanceof DialogNode d) {
+                textProblems(d.text(), wrapped, checkTags, n.id(), path, out);
+                if (d.speaker().isPresent()) textProblems(d.speaker().get(), oneLine, checkTags, n.id(), path, out);
+            }
+            if (n instanceof OptionNode o) textProblems(o.text(), oneLine, checkTags, n.id(), path, out);
+            if (n instanceof net.ledok.npcsld.dialog.node.BubbleNode b) textProblems(b.text(), wrapped, checkTags, n.id(), path, out);
+            if (n instanceof net.ledok.npcsld.dialog.node.WaitForNode w && !w.progressLabel().isEmpty()) {
+                textProblems(w.progressLabelText(), oneLine, checkTags, n.id(), path, out);
+            }
+            if (n instanceof ActionNode a) {
+                for (var action : a.actions()) {
+                    if (action instanceof net.ledok.npcsld.dialog.action.MessageAction m) {
+                        textProblems(m.text(), net.ledok.npcsld.util.PlaceholderArgs.Surface.CHAT, checkTags, n.id(), path, out);
+                    }
+                }
+            }
             if (n instanceof OptionNode && g.incoming(n.id(), PortDef.IN).isEmpty()) {
                 out.add(new Problem(Severity.WARNING, n.id(), path, "option is not attached to any dialog"));
             }
@@ -224,7 +272,7 @@ public final class GraphValidator {
                 out.add(new Problem(Severity.WARNING, n.id(), path, "input/output pins only have an effect inside a group"));
             }
             if (n instanceof GroupNode grp) {
-                validate(grp.graph(), path.isEmpty() ? n.id() : path + "/" + n.id(), false, maxPerm, out);
+                validate(grp.graph(), path.isEmpty() ? n.id() : path + "/" + n.id(), false, maxPerm, checkTags, out);
             }
         }
 

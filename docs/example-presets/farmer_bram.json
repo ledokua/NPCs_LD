@@ -1,7 +1,7 @@
 {
   "comment": "Example one-file NPC preset. Drop into config/npcs_ld/presets/ (or <world>/data/npcs_ld/presets/), then: /npcs_ld npc spawn preset farmer_bram. Uses the bundled npcs_ld:example_farmer dialog; presets saved from the editor inline their dialogs here instead.",
   "npc": {
-    "name": { "text": "Bram", "color": "gold" },
+    "name": "{#ffaa00}Bram{/}",
     "name_visible": true,
     "skin": { "type": "default", "name": "sunny" },
     "dialog": "npcs_ld:example_farmer",

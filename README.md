@@ -2,23 +2,28 @@
 
 NPCs with node-graph dialogs for Minecraft **1.21.1** (Fabric and NeoForge). Everything is authored
 in-game: a full-screen dialog graph editor, an NPC appearance editor with a live preview, a pose editor,
-equipment, and one-file NPC presets. Built on [VectorLib](../VectorLib) for the vector UI.
+equipment, and one-file NPC presets. Built on VectorLib for the vector UI — bundled inside the jar,
+nothing extra to install.
 
-> Status: in development. All editing requires operator level 2.
+> Minecraft 1.21.1 · Java 21 · Fabric (needs [Fabric API](https://modrinth.com/mod/fabric-api)) or
+> NeoForge. The mod goes on the server **and** on every client. All editing requires operator level 2;
+> players who only talk to NPCs need no permissions.
 
 ## Contents
 
 [Getting started](#getting-started) · [The dialog editor](#the-dialog-editor) · [Node types](#node-types) ·
 [How a line is presented](#how-a-line-is-presented) · [Free-walk quests](#free-walk-quests-pinned--wait-for) ·
 [Conditions](#conditions) · [Actions](#actions) ·
-[Placeholders](#placeholders) · [Idle loops](#idle-loops-speech-bubbles) · [The NPC editor](#the-npc-editor) ·
+[Placeholders](#placeholders) · [Text formatting](#text-formatting) · [Idle loops](#idle-loops-speech-bubbles) · [The NPC editor](#the-npc-editor) ·
 [Styles](#styles--one-file-dialogs-and-bubbles) · [Style editor](#the-in-game-style-editor) · [Presets](#npc-presets--one-file-everything) ·
 [Datapacks & resource packs](#datapacks--resource-packs) · [Commands](#commands) ·
-[File locations](#file-locations) · [Addon API](#addon-api)
+[File locations](#file-locations) · [Addon API](#addon-api) · [Compatibility](#compatibility) ·
+[License](#license--credits)
 
 ## Getting started
 
-1. Install NPCs_LD for your loader (VectorLib is bundled in both the Fabric and the NeoForge jar).
+1. Install NPCs_LD for your loader from [Modrinth](https://modrinth.com/mod/npcs-ld) — plus
+   [Fabric API](https://modrinth.com/mod/fabric-api) on Fabric. VectorLib is bundled in both jars.
 2. `/npcs_ld npc spawn Bob` — spawns an NPC.
 3. **Crouch + right-click** the NPC (or right-click it with the config wand) — the dialog editor opens.
 4. Wire `Entry → Dialog`, write some text, **Ctrl+S**, save as `world:bob` — right-click the NPC to talk.
@@ -49,7 +54,23 @@ Condition/Gate nodes for conditional starts, and among the passing candidates th
 - **The clipboard carries across dialogs**: copy or cut nodes (groups with everything inside them
   included), load another dialog, and Ctrl+V pastes them under the cursor — hand-picked node ids
   survive when they're free in the target. Ctrl+D duplicates next to the original.
-- Dialog and option text supports `&`-colour codes and `&#RRGGBB`, with a rich text editor behind ✎.
+- Every text is written in [Markdown](#text-formatting) (`**bold**`, `{#ff8800}color{/}`, `# headings`), with a
+  rich text editor behind ✎. Its toolbar toggles bold, italic, underline, strikethrough and obfuscated on the
+  selection (taking a style off just the selected words when it is already on), its color button opens a
+  color picker with the vanilla chat colors and your recent ones, and for dialog lines and bubbles the
+  **Aa ▾** menu makes lines headings or subtext and sizes the selection with a slider. Its
+  **{PH}** button inserts [placeholders](#placeholders) — items, images, key bindings and translation keys through
+  their pickers — and its preview shows them resolved the way you would see them: your name for `{player}`,
+  the edited NPC's for `{npc}`, real item icons, your own key bindings, the server's text for `{t:}` keys.
+  For a line, an option or a speech bubble the preview is the real styled panel — the line with its speaker and
+  options as the graph wires them, the option inside the line that offers it, the bubble with its tail — laid
+  out at the style's width and only scaled down to fit, so it wraps exactly as players will see it. A style
+  dropdown beside it tries other styles without changing the node, and **▶ preview** shows the line over the
+  world at its true size and place, typewriter and sounds included, until you go back to the text.
+- Pickers (sounds, blocks, entity types, items, translation keys…) always hold every entry: the search
+  narrows the list, but you can scroll through all of it. Where an entry has a display name it sits on the
+  left with the id dimmed on the right (the translation key picker shows each key with its text beside it),
+  and the search matches both.
 - Broken graphs still load. Problems show as badges on the offending nodes and in the Problems list;
   errors block saving, warnings do not.
 
@@ -149,7 +170,8 @@ the validator reminds you about.
   don't miss early completions either.
 - Its **abandon radius** (blocks from where the conversation started, 0 = off) quietly closes the
   session of a player who wandered off mid-quest — an opt-in safety net for pinned overlays, which have
-  no close button. It and `timeout_ticks` both **default to off**: a quest step must survive however long
+  no close button. Dying doesn't count as wandering off: after a respawn the check stays quiet until the
+  player is back inside the radius, even across a relog or restart. It and `timeout_ticks` both **default to off**: a quest step must survive however long
   the player takes and however far the errand leads, so a wait that can end the conversation on its own is
   something you turn on deliberately (and the validator reminds you to wire `timeout` when you do). For a custom "hey, come back!" branch instead, poll the **distance to the NPC** condition
   yourself (a `min`/`max` band: "within 8", "beyond 10", or both).
@@ -213,14 +235,66 @@ Dialog text (options and speaker too) can show a player's actual binding with th
 the server-side `{player}` placeholders, which is why it uses the mapping name rather than a letter.
 Combined: `Press {key:key.inventory} to open your inventory.` stays correct for everyone.
 
+Dialog text can also show **items inline**: `{item:minecraft:diamond_sword}` draws the item's icon right in
+the sentence, sized to the line like a small hotbar slot, and `{item:minecraft:carrot|x12}` adds a count
+after it. Hovering the icon in a dialog shows the item's usual tooltip, so modded items with unfamiliar
+art explain themselves. It works in lines, options, speech bubbles and the history log; in a `message`
+action (chat, action bar, title), whose vanilla renderer cannot draw icons, it becomes the item's
+hoverable `[Name]` instead. An id that names no item stays as written, and the editor warns about it — as
+it does about arguments it doesn't recognize. Arguments go after `|` in any order; sizes and positions like
+`|64x64|center` turn it into a big block on a line of its own, described below, and `|light12` sets how brightly
+it is lit in speech bubbles and in-world dialogs (see [Styles](#styles--one-file-dialogs-and-bubbles)).
+An item tag works as well: `{item:#minecraft:logs}` shows the tag's items in turn, one a second, the way
+recipe viewers show tags, with the tag named under each item's tooltip; in chat it becomes the tag's name with
+its items listed on hover. The item picker behind the text editor's **{PH}** button offers tags when you type
+`#`.
+
+Pictures go inline the same way: `{image:minecraft:item/diamond_sword}` draws a texture in the line at line
+height, as wide as its proportions make it (a 2:1 picture is two icons wide, up to 128 pixels). The id is the
+texture's path, and `textures/` and `.png` can be left out, so `minecraft:textures/item/diamond_sword.png` works
+too. Any PNG a resource pack has will do, animated textures play, and in a see-through bubble the picture shows
+through walls along with the text. Pictures come from each player's own resource packs, so a custom one needs a
+pack every player has; where it's missing, the placeholder shows as written. Chat, action bar and title messages
+can't draw pictures, and the editor warns about one there. The **{PH}** button's image picker lists every
+texture and previews the one under the mouse.
+
+`{player_head}` puts the reader's own face in the line, like a small picture: the face from their skin with its
+hat layer on top, as `Welcome back, {player_head} {player}!`. Each client draws its own player's head, so in a
+speech bubble that several players look at, every one of them sees their own face — just as each reads their own
+name for `{player}`. A skin that is still loading shows the default one for a moment and then switches by itself.
+It works in lines, options, speaker names, speech bubbles, progress labels and the history log; chat, action bar
+and title messages can't draw it, so there it shows as written and the editor warns. A head takes a size and a
+position like a picture does, but no count or light level.
+
+`{npc_head}` is its counterpart for the NPC who is talking: `{npc_head} {npc} nods.` draws that NPC's face,
+written and sized exactly like `{player_head}` (`{npc_head|32x32|left}`), but everyone looking sees the same face.
+In a conversation it is the conversation's NPC — in the line, the options, the speaker name, progress labels and
+the history log, which keeps the face even after the NPC is out of range — and in a speech bubble it is the NPC
+the bubble floats over. The face comes from the NPC's skin setting, also for an NPC shown as a mob, and a player
+or URL skin that is still loading switches in by itself. A dialog opened by command with no NPC, or one whose NPC
+isn't loaded on your client, shows the default skin's face. In the editor, the text previews use the NPC you are
+editing.
+
+Give a picture or an item a size or a position and it becomes a **block** on a line of its own, the way quest
+books show pictures: `Here is the enchanting table: {image:minecraft:block/enchanting_table_top|64x64}` draws a
+64×64 picture below the sentence, centered, and whatever follows carries on underneath — the line breaks are
+added for you. A size is written `64x64`, width by height in the text's own pixels (a bigger text scale makes
+the block bigger too), and the position is `left`, `center` (the default), `right`, or `fit` to stretch it
+across the text's full width with its proportions kept. Without a size a picture keeps its own and an item is a
+hotbar slot big, as is a head (`{player_head|left}`, `{npc_head|left}`); anything wider than the text shrinks to fit. `{item:minecraft:emerald|x5|32x32|left}` shows the
+count at the block's corner. Blocks work in dialog lines, speech bubbles and the history log, and the typewriter
+reaches one like a single letter. Options, speaker names and progress labels are a single line, so there a
+block is drawn inline at line height, and the editor warns about it.
+
 There is also a **close open screen** action: it shuts whatever screen the player has open (the quest book
 an earlier action opened, the skills screen, a crafting table) the way Esc would — the only way to close
 screens that have no server-side handle, like FTB's book or Puffish's skills screen.
 
 A complete spell-binding tutorial (Spell Engine) is three waits: *menu open* on the binding table's menu
-(pick it from the `@menus` list with Spell Engine installed) → *spells known (count)* for "now bind one
-more spell" (counted from the wait's start, so it works for veterans with full books too) → *talked to the
-NPC again* for the walk back.
+(pick it from the `@menus` list with Spell Engine installed) → *spells bound* for "now bind one more
+spell" — the Spell Binding Table itself reports the bind the moment the spell is written, so it works for
+veterans with full books too (Spell Engine 1.10.7+; on older builds, *spells known (count)* is the
+poll-based stand-in) → *talked to the NPC again* for the walk back.
 
 ### Conditions
 
@@ -287,31 +361,77 @@ Resolved server-side in dialog text, option text, speaker names and `run command
 | `{t:some.lang.key}` | a **translation key** — everyone reads their own language (details below) |
 
 Example: `Hello {player}!` · `/give {player} emerald` · `/tp {player} {x} 100 {z}` ·
-`{t:mypack.dialog.blacksmith.greeting}`.
+`{t:mypack.dialog.blacksmith.greeting}`. In the text editor, the **{PH}** button lists every placeholder the
+text you're editing supports; its translation key entry opens a picker of every key with its text beside it —
+the server's own npc_lang keys first (marked with a gold dot, shown in your language as players get them),
+then the ones your client's resource packs know.
 
 `{t:...}` keys resolve in layers, tried in order:
 
 1. **The server's local folder** — plain lang JSON at `config/npcs_ld/lang/<locale>.json`. No datapack
    needed; re-read by `/npcs_ld dialogs reload`.
 2. **Datapack tables** — the same JSON shape at `data/<ns>/npc_lang/<locale>.json`, any namespace, merged.
-3. A key the server doesn't know is sent as a normal translatable component, so a **client resource
-   pack's** lang files still resolve it.
+3. A key the server doesn't know is sent on to the player's client, so a **client resource pack's** lang
+   files still resolve it; when neither side knows it, the line shows `{t:the.key}` as written.
 
 For layers 1–2 the server picks the entry matching each player's *own client language* (falling back to
 `en_us`) and bakes the text into the line — **players need no resource pack, no mod-side files, nothing**;
 the same idea as FTB Quests' server-held quest translations. It works in a Wait For's progress label too,
-and values keep the full toolbox: `&`-codes for colour and `{player}` / `{npc}`-style placeholders resolve
-*inside* the translated text. In `run command` strings (which cannot carry components) the server-side
-layers apply and then the server's own language.
+and values keep the full toolbox: [Markdown formatting](#text-formatting) and `{player}` / `{npc}`-style
+placeholders resolve *inside* the translated text, so one key can hold a whole styled line. A client resource
+pack's value is read as Markdown too, but its placeholders stay as written, since the server never sees that
+text. In `run command` strings (which cannot carry components) the server-side layers apply and then the
+server's own language, with the formatting stripped.
 
 **Extracting typed text** (FTB-style, but explicit): every text field in the editor — dialog line, option,
 bubble — has a **⇢ extract to lang key** button. Write your line normally (`Hi, I am {npc}!`), press it,
 and the text lands in `config/npcs_ld/lang/en_us.json` under a key made from the dialog and node ids while
 the field becomes `{t:that.key}`. Then copy `en_us.json` to `uk_ua.json` (etc.) and translate the values —
-placeholders and colours included (`Привіт, я {npc}!`). Save the dialog afterwards as usual.
+placeholders and formatting included (`Привіт, я {#ff8800}**{npc}**{/}!`). Save the dialog afterwards as usual.
 
 The bundled farmer example (`npcs_ld:example_farmer`) ships `npc_lang` tables in English and Ukrainian —
 switch your client language and talk to him.
+
+### Text formatting
+
+Every text players read is written in Markdown, the flavor Discord uses, because it maps straight onto
+Minecraft's own text styles: dialog lines and speaker names, options, speech bubbles, message actions (chat,
+action bar and title), NPC names, Wait For progress labels, and the values behind `{t:}` translation keys,
+whether the server's npc_lang tables or a client resource pack answers them.
+
+| Write | Shows |
+|---|---|
+| `**bold**` · `*italic*` · `***bold italic***` | bold, italic, both |
+| `__underline__` · `~~strike~~` · `\|\|secret\|\|` | underlined, struck through, obfuscated (the shifting "magic" letters) |
+| `{#ff8800}text{/}` | colored text: six hex digits, any case |
+| `{size:1.5}text{/}` | text at 1.5 times its size, from 0.5 to 4 |
+| `# ` · `## ` · `### ` at the start of a line | a large, medium or small heading for the rest of that line |
+| `-# ` at the start of a line | subtext: smaller and in a muted color |
+
+A marker has to touch the text it wraps, so `** not bold**` stays as typed, and a marker nobody closes shows
+as written. A single underscore never styles anything (`snake_case` and `x_x` are safe), but a single star does:
+on Discord and here `2*3 and 4*5` turns `3 and 4` italic, so write `\*` for a literal star. Backslash escapes
+also cover `\_`, `\~`, `\|`, `\{`, `\#` and `\\`. Color and size spans nest with each other and with the
+Markdown styles; `{/}` closes whichever span was opened last, and a span may run across several lines while the
+Markdown markers pair only within one. Other `{placeholders}` are never read as Markdown inside, a name
+filled into `{player}` can't style the line, and `\{player}` shows `{player}` without filling it in. Lists,
+links, code and quotes aren't part of it and stay plain text. Vanilla's old `§` formatting codes are dropped when
+a text is read, the `§` together with the character after it, so they never style anything. The validator warns about a span that is never
+closed, a `{/}` that closes nothing, a malformed color or size, and a size outside 0.5 to 4.
+
+A heading is `#` at twice the size, `##` at one and a half times, `###` at one and a quarter, and `-#`
+subtext at three quarters: steps chosen so the pixel font stays as crisp as the GUI scale allows. Headings
+aren't bold by themselves (write `# **Title**`), a `{size:}` span inside one sets that part's size, and
+subtext takes an explicit color over its muted one. Sizes apply where text wraps: dialog lines, speech bubbles,
+the history log and the editor's previews, where a sized line grows taller rather than overlapping its
+neighbors. Options, speaker names and progress labels are single lines, and chat, the action bar, titles and
+NPC name tags are drawn by vanilla, so there the text keeps its normal size and color, and the validator
+says so.
+
+In hand-written JSON a text field is simply a Markdown string, `"text": "Hi, I am {#ff8800}**Bram**{/}"`, and
+the editor saves texts the same way. Anything Markdown can't say — a vanilla translation with arguments, click
+or hover events, another font — is still written as a JSON text component object, and such objects load as
+before; inside one, strings are plain text.
 
 ## Idle loops (speech bubbles)
 
@@ -336,7 +456,7 @@ Bubbles also work inside a conversation as an aside: the bubble pops up and the 
 
 The head button in the editor toolbar switches to the NPC editor (Esc goes back):
 
-- **Name** (`&`-codes) and name visibility.
+- **Name** ([Markdown](#text-formatting); name tags draw it at normal size) and name visibility.
 - **Model**: the player model — or any living mob (skeleton, blaze, villager, …) rendered in the NPC's
   place, from a searchable list. Mob models animate themselves, follow the NPC's head and body rotation,
   wear its equipment and scale with it; the pose editor applies to the player model only.
@@ -391,6 +511,12 @@ scale or resolution. Unlike the hotbar, a dialog is prose to read — it shouldn
 screens at GUI scale 3 or shrink into a stamp at 1. (`world_scale` for `in_world` is in blocks and
 unaffected.)
 
+Items drawn in the world — in speech bubbles and `in_world` dialogs — are shaded like their icon on screen
+rather than by the world around them, and shown at a fixed brightness whatever the time of day or place:
+`bubble.item_light` and `placement.item_light` set it as a light level from 0 to 15. The default, 8, is about
+half as bright as on screen, and 15 matches the screen. One item can differ with `|light12` on its
+placeholder, and the style editor has an item light slider for `in_world`.
+
 A `progress` section styles the wait_for progress row (the *show progress* toggle on a Wait For node).
 **Everything it doesn't set is inherited from the option rows** — their texture behind it, their
 `text_color` and `text_shadow` for the label, their `hover_color` as the bar fill — so a style with no
@@ -423,14 +549,14 @@ Five things in a style are nine-sliced, and they all take that same shape:
 | Progress row chip | `progress.texture` | optional; without it the option row texture is reused |
 
 Hover and disabled both **fall back to `texture`**, and if you set none of the three the option rows draw as
-plain coloured text with nothing behind them — that is what the built-in `default` style does. `holo` and
+plain colored text with nothing behind them — that is what the built-in `default` style does. `holo` and
 `parchment` set all three at 32×16 with `insets: 4`.
 
 Each slot also takes `edge_mode` / `center_mode` (`stretch` or `tile`), `border_scale` and `tint`.
 
 ### Higher-resolution textures
 
-Any texture size works — UVs are normalised by `texture_width`/`texture_height`, so those two just have to
+Any texture size works — UVs are normalized by `texture_width`/`texture_height`, so those two just have to
 match the real image. Resolution never changes layout: a dialog is `width` GUI units wide (default 260)
 whatever you feed it. What you get is detail, not size.
 
@@ -463,7 +589,7 @@ into a small space stays crisp but can alias. It is most visible on `in_world` a
 canvases, which scale continuously with distance. Aim for a drawn size that is a clean fraction (½, ¼) of
 the texture size.
 
-Colours are `"#RRGGBB"` or `"#AARRGGBB"`. Presentation modes are `screen`, `world_anchored`, `in_world`,
+Colors are `"#RRGGBB"` or `"#AARRGGBB"`. Presentation modes are `screen`, `world_anchored`, `in_world`,
 `pinned` (see [How a line is presented](#how-a-line-is-presented)).
 
 A bubble uses its node's style override if it has one, otherwise the NPC's dialog style. Give `bubble` a
@@ -480,10 +606,10 @@ a complete example at
 You do not have to write a style file to get a variant of one. In the NPC editor, **✎ Style editor…** (under
 the style dropdown) opens a full-screen editor:
 
-1. Pick a **base style** — colours and textures come from it.
+1. Pick a **base style** — colors and textures come from it.
 2. Choose the **presentation**. For `screen`, pick an anchor, then **drag the test dialog** anywhere and
    **scroll** to scale it; the offsets and scale update as you go. World modes expose the numbers instead
-   (height above the NPC, world scale), previewed at the screen centre.
+   (height above the NPC, world scale), previewed at the screen center.
 3. Set the **panel width** and **min height** — height is a floor, a long line still grows past it — with
    an optional **keep proportion** lock (`4:3`, `16:9`, or a plain height ÷ width) that moves one slider
    with the other. **Scale** is separate: it enlarges the whole panel, text included, where width reflows it.
@@ -566,9 +692,9 @@ inspector.
 The **whole `/npcs_ld` tree requires operator level 2**, not just spawning.
 
 ```
-/npcs_ld npc spawn [name]                    spawn an NPC — the name is greedy ("Old Man Bram" works), plain text only
+/npcs_ld npc spawn [name]                    spawn an NPC — the name is greedy ("Old Man Bram" works), Markdown
 /npcs_ld npc spawn preset <preset>           spawn from a preset (appearance + dialogs)
-/npcs_ld npc set <npc> name <component>      display name as a text component
+/npcs_ld npc set <npc> name <name…>          display name, greedy, Markdown ({#ffaa00}**Bram**{/})
 /npcs_ld npc set <npc> skin default|player|url <value>
 /npcs_ld npc set <npc> model auto|classic|slim
 /npcs_ld npc set <npc> dialog <id>|none      point at a dialog, or detach it
@@ -626,7 +752,7 @@ gain a **"from"** dropdown — *Vanilla*, then one group per mod — the moment 
 |---|---|---|
 | [Pufferfish's Skills](https://modrinth.com/mod/pufferfishs-skills) | skill unlocked / locked · category unlocked · points left / total / spent, level, xp | unlock or lock a skill · give / take points, xp, or a % of the current level (one action, three units; points show under the `npcs_ld:dialog` source) · unlock / lock / reset a category · open the skills screen |
 | [FTB Quests](https://modrinth.com/mod/ftb-quests) | quest completed / started / available (per team) · task completed / started / available · reward claimed — one reward, or every reward of a quest | complete a quest, a single task, or a whole **chapter** (every quest in it) · **reset** a quest, task or chapter (FTB's own reset path — a quest reset clears its tasks and the player's claimed rewards, so claim-then-reset makes a quest repeatable; a chapter reset cascades over every quest in it) · claim a reward · open the quest book, optionally on a quest |
-| [Spell Engine](https://modrinth.com/mod/spell-engine) | has spells — any / all / at least N of a picked set, in the held item, the equipped spell book, or anywhere · **spells known (count)** — a counting condition: in a Wait For, "bind N *more* spells from now" · **spells cast** — Wait For only: "cast (these) spells N times", counted from when the wait starts | add or remove a set of spells on the held item or the spell book |
+| [Spell Engine](https://modrinth.com/mod/spell-engine) | has spells — any / all / at least N of a picked set, in the held item, the equipped spell book, or anywhere · **spells known (count)** — a counting condition: in a Wait For, "bind N *more* spells from now" · **spells cast** — Wait For only: "cast (these) spells N times", counted from when the wait starts · **spells bound** — Wait For only: bind N spells at the Spell Binding Table (any, a picked set, or anything from one pool), counted from when the wait starts; *only a bind that fills its pool* turns it into "finish your book" — needs Spell Engine 1.10.7+, and spells gained any other way (the level-up choice screen, an add-spells action) never count | add or remove a set of spells on the held item or the spell book |
 | [Waystones](https://modrinth.com/mod/waystones) | waystone activated — by name, or any at all · **waystones activated (count)** — a counting condition: in a Wait For, "activate N *more* waystones from now" | activate or forget a waystone for the player · teleport the player to a waystone, free or charging the usual warp costs — all by the waystone's given name, case-insensitive |
 | Economy_LD | balance within a band (at least / at most) · **bought from a shop** — Wait For only: the player buys N items (any, or one item/`#tag`) from any shop | give / take / set balance — a failed take does nothing, so gate paid branches behind a balance condition |
 | [Trinkets](https://modrinth.com/mod/trinkets) | trinket equipped — an item or `#tag` (with optional data-component matching) in a slot: `hand/ring`, a bare `ring` for every group, empty for any slot; polls live state, so behind a Wait For it reads "put it on" | give a trinket into the first free slot that accepts it (data components included; falls back to a vanilla give when none is free) · clear trinket slots — all, one slot, or one item/`#tag`; removed items are destroyed like `/clear`, unequipped into the inventory, or dropped · **extra trinket slots** — grant this player more (or fewer) copies of a slot, persistently; keyed, so re-running the dialog replaces the bonus instead of stacking it |
@@ -667,4 +793,6 @@ For your own mod, the same hooks are public — `DialogEvents` (conversation sta
 
 ## License / credits
 
+NPCs_LD is released under the [MIT license](LICENSE.txt). VectorLib, bundled inside the jar, is MIT as
+well, and its license rides along in the jar. Special thanks to **lorp_ooo** for the mod icon.
 Pose editor UX inspired by [Easy NPC](https://github.com/MarkusBordihn/BOs-Easy-NPC) (MIT).

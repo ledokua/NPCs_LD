@@ -66,6 +66,12 @@ public final class NpcsLdNeoForge {
             DialogManager.get().reloadLocal();
             net.ledok.npcsld.dialog.ServerLang.get().reloadLocal();
         });
+        // Item tags are bound after the datapack reload listeners ran; dialogs using {item:#tag} are checked then.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.TagsUpdatedEvent e) -> {
+            if (e.getUpdateCause() == net.neoforged.neoforge.event.TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) {
+                DialogManager.get().onTagsLoaded();
+            }
+        });
         NeoForge.EVENT_BUS.addListener((ServerStoppingEvent e) -> {
             DialogSessions.closeAll();
             DialogManager.get().setLocalPaths(null, null);
@@ -101,14 +107,17 @@ public final class NpcsLdNeoForge {
         r.playToClient(DialogPayloads.Update.TYPE, DialogPayloads.Update.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.update(p));
         r.playToClient(DialogPayloads.Close.TYPE, DialogPayloads.Close.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.close(p));
         r.playToClient(DialogPayloads.NpcBubble.TYPE, DialogPayloads.NpcBubble.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.bubble(p));
+        r.playToClient(DialogPayloads.NpcMessage.TYPE, DialogPayloads.NpcMessage.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.message(p));
         r.playToClient(EditorPayloads.Open.TYPE, EditorPayloads.Open.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.open(p));
         r.playToClient(EditorPayloads.SaveResult.TYPE, EditorPayloads.SaveResult.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.saveResult(p));
         r.playToClient(EditorPayloads.DialogList.TYPE, EditorPayloads.DialogList.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.dialogList(p));
+        r.playToClient(EditorPayloads.LangTable.TYPE, EditorPayloads.LangTable.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.langTable(p));
 
         r.playToServer(EditorPayloads.Save.TYPE, EditorPayloads.Save.STREAM_CODEC, (p, ctx) -> EditorServer.save(server(ctx.player()), p));
         r.playToServer(EditorPayloads.RequestOpen.TYPE, EditorPayloads.RequestOpen.STREAM_CODEC, (p, ctx) -> EditorServer.requestOpen(server(ctx.player()), p));
         r.playToServer(EditorPayloads.ExtractLang.TYPE, EditorPayloads.ExtractLang.STREAM_CODEC, (p, ctx) -> EditorServer.extractLang(server(ctx.player()), p));
         r.playToServer(EditorPayloads.RequestDialogList.TYPE, EditorPayloads.RequestDialogList.STREAM_CODEC, (p, ctx) -> EditorServer.sendDialogList(server(ctx.player())));
+        r.playToServer(EditorPayloads.RequestLang.TYPE, EditorPayloads.RequestLang.STREAM_CODEC, (p, ctx) -> EditorServer.sendLang(server(ctx.player())));
         r.playToServer(EditorPayloads.UpdateNpc.TYPE, EditorPayloads.UpdateNpc.STREAM_CODEC, (p, ctx) -> EditorServer.updateNpc(server(ctx.player()), p));
         r.playToServer(EditorPayloads.SaveNpcPreset.TYPE, EditorPayloads.SaveNpcPreset.STREAM_CODEC, (p, ctx) -> EditorServer.saveNpcPreset(server(ctx.player()), p));
         r.playToServer(EditorPayloads.SetNpcSlot.TYPE, EditorPayloads.SetNpcSlot.STREAM_CODEC, (p, ctx) -> EditorServer.setNpcSlot(server(ctx.player()), p));

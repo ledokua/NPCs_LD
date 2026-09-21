@@ -107,6 +107,21 @@ public final class DialogPayloads {
         @Override public Type<NpcBubble> type() { return TYPE; }
     }
 
+    /**
+     * S2C: a {@code message} action's text for chat, the action bar or the title. The client resolves the {@code {t:}}
+     * markers the server didn't know in its own language and strips sizes before vanilla shows it.
+     */
+    public record NpcMessage(Component text, net.ledok.npcsld.dialog.action.MessageAction.Display display) implements CustomPacketPayload {
+        public static final Type<NpcMessage> TYPE = new Type<>(NpcsLd.id("npc_message"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, NpcMessage> STREAM_CODEC = StreamCodec.composite(
+                ComponentSerialization.STREAM_CODEC, NpcMessage::text,
+                ByteBufCodecs.VAR_INT.map(i -> net.ledok.npcsld.dialog.action.MessageAction.Display.values()[
+                        Math.floorMod(i, net.ledok.npcsld.dialog.action.MessageAction.Display.values().length)], Enum::ordinal), NpcMessage::display,
+                NpcMessage::new);
+
+        @Override public Type<NpcMessage> type() { return TYPE; }
+    }
+
     public record Close(int sessionId) implements CustomPacketPayload {
         public static final Type<Close> TYPE = new Type<>(NpcsLd.id("dialog_close"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Close> STREAM_CODEC =

@@ -3,7 +3,6 @@ package net.ledok.npcsld.npc;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EquipmentSlot;
 
@@ -34,7 +33,7 @@ public record NpcData(
     private static final Codec<EquipmentSlot> SLOT_CODEC = net.ledok.npcsld.util.Codecs.EQUIPMENT_SLOT;
 
     public static final Codec<NpcData> CODEC = RecordCodecBuilder.create(i -> i.group(
-            ComponentSerialization.CODEC.optionalFieldOf("name", Component.literal("NPC")).forGetter(NpcData::name),
+            net.ledok.npcsld.util.Codecs.TEXT.optionalFieldOf("name", Component.literal("NPC")).forGetter(NpcData::name),
             Codec.BOOL.optionalFieldOf("name_visible", true).forGetter(NpcData::nameVisible),
             SkinSource.CODEC.optionalFieldOf("skin", SkinSource.Default.STEVE).forGetter(NpcData::skin),
             ModelType.CODEC.optionalFieldOf("model", ModelType.AUTO).forGetter(NpcData::model),
