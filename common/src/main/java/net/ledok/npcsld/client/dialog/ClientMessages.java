@@ -2,7 +2,7 @@ package net.ledok.npcsld.client.dialog;
 
 import net.ledok.npcsld.network.DialogPayloads;
 import net.ledok.npcsld.util.ItemPlaceholders;
-import net.ledok.npcsld.util.TextSize;
+import net.ledok.vectorlib.text.TextSize;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 

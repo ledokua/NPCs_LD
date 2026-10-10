@@ -1,5 +1,7 @@
 package net.ledok.npcsld.util;
 
+import net.ledok.vectorlib.text.TextSize;
+import net.ledok.vectorlib.text.MarkdownText;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;

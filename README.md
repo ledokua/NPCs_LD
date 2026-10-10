@@ -215,8 +215,8 @@ crafting a wooden pickaxe: a `block_broken` wait (punch a log, `#minecraft:logs`
 #### Client-reported conditions and keys
 
 Some steps are invisible to the server: pressing a keybind, opening your *own* inventory (no packet is ever
-sent for it), or another mod's screens. Two conditions cover them — **key pressed / held (client)** and
-**screen open (client)**. Inside a Wait For, the condition is shipped to that player's client, watched
+sent for it), or another mod's screens. Three conditions cover them — **key pressed / held (client)**,
+**screen open (client)** and **screen part shown (client)**. Inside a Wait For, the condition is shipped to that player's client, watched
 there every frame (other screens open included), and reported back with a single packet the moment it
 passes; anywhere else these conditions are always false, and the validator warns.
 
@@ -227,8 +227,18 @@ passes; anywhere else these conditions are always false, and the validator warns
   picker lists every mapping on your client — vanilla and modded — with its current binding.
 - **screen open** takes a registered alias (`inventory`; with the compat mods installed also
   `ftbquests:book` and `puffish_skills:screen`), a screen class name, or nothing for "any screen at all".
+- **screen part shown** takes a part another mod named on its VectorLib screen, such as
+  `eden_ld:hub/page/mail` — the mail page, which shows once the player has opened the Mail tab. It checks
+  the result, not the click, so it passes however the player got there.
 - Because the client is the one reporting, treat these as tutorial glue, not anti-cheat: a player skipping
   their own tutorial only cheats themselves. Don't gate rare rewards on them.
+
+**Pointing at a screen part.** A Dialog line can **highlight** a part of the open screen — the rest dims and
+the part glows — while it shows: "these are the Hub's pages", then "open your mail" with the Mail tab lit and
+a Wait For on *screen part shown* for the mail page. Use it on pinned lines, which leave the screen visible,
+and pick a pinned style that sits clear of what you point at. Parts are named by the mod that draws the
+screen (Eden_LD names every part of its Hub); the editor's picker lists them, and nothing is drawn while
+the part isn't on screen.
 
 Dialog text (options and speaker too) can show a player's actual binding with the
 **`{key:key.inventory}`** placeholder — it renders as "E" (or whatever they bound) on each client, unlike
@@ -326,6 +336,7 @@ Used by Condition nodes, by option gating, and by a Bubble's `visible` input.
 | dealt damage | N HP of damage (after armor) to anything, an entity type/`#tag`, or `minecraft:player` — **Wait For only**, counted from when the wait starts |
 | key pressed / held (client) | a key mapping's bound key is pressed or held — [client-reported](#client-reported-conditions-and-keys), Wait For only |
 | screen open (client) | a screen is open on the client — any, an alias, or a class — [client-reported](#client-reported-conditions-and-keys), Wait For only |
+| screen part shown (client) | a named part of a VectorLib screen is visible (e.g. a Hub page) — [client-reported](#client-reported-conditions-and-keys), Wait For only |
 
 Several wires into one boolean input are **ANDed** — every one must pass. For "any of these", wire them
 into a **Gate** set to `or` and run its single output on.

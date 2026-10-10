@@ -831,7 +831,7 @@ public final class DialogSession {
         Component speaker = Placeholders.apply(dialog.speaker().orElseGet(() -> npc != null ? npc.getDisplayName() : Component.empty()), player, npc);
         DialogPayloads.DialogView view = new DialogPayloads.DialogView(
                 speaker, Placeholders.apply(dialog.text(), player, npc), views, canContinue,
-                dialog.style().or(() -> defaultStyle), dialog.presentation(), dialog.autoContinue());
+                dialog.style().or(() -> defaultStyle), dialog.presentation(), dialog.autoContinue(), dialog.highlight());
         viewId++;
         DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.Update(id, npc != null ? npc.getId() : -1, viewId, view));
     }

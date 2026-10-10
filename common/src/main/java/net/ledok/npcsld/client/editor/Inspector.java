@@ -22,7 +22,7 @@ import net.ledok.vectorlib.client.canvas.Shapes;
 import net.ledok.vectorlib.client.canvas.Stroke;
 import net.ledok.vectorlib.client.canvas.TextNode;
 import net.ledok.vectorlib.client.canvas.VectorCanvas;
-import net.ledok.npcsld.util.MarkdownText;
+import net.ledok.vectorlib.text.MarkdownText;
 import net.ledok.vectorlib.client.canvas.widget.Button;
 import net.ledok.vectorlib.client.canvas.widget.Dropdown;
 import net.ledok.vectorlib.client.canvas.widget.ScrollPanel;
@@ -257,7 +257,7 @@ public final class Inspector extends Widget {
     private static GraphNode withComment(GraphNode n, String c) {
         GraphNode.Common common = n.common().withComment(c.isBlank() ? null : c);
         return switch (n) {
-            case DialogNode d -> new DialogNode(common, d.text(), d.speaker(), d.style(), d.presentation(), d.priority(), d.autoContinue());
+            case DialogNode d -> new DialogNode(common, d.text(), d.speaker(), d.style(), d.presentation(), d.priority(), d.autoContinue(), d.highlight());
             case OptionNode o -> new OptionNode(common, o.text(), o.lockMode());
             case ConditionNode cn -> new ConditionNode(common, cn.condition());
             case ActionNode a -> new ActionNode(common, a.entries());
@@ -309,6 +309,11 @@ public final class Inspector extends Widget {
                         s -> applyNode(x -> ((DialogNode) x).withAutoContinue(Parse.intOr(s, d.autoContinue()))));
                 note("20 ticks = 1 second. The count starts once the text has finished typing, and only runs "
                         + "on a line with no option the player could still pick.");
+                resourceField("highlight a screen part", d.highlight().orElse(""), List.of("@ui_parts"),
+                        s -> applyNode(x -> ((DialogNode) x).withHighlight(s.isBlank() ? Optional.empty() : Optional.of(s.trim()))));
+                note("While this line shows, that part of the open screen is spotlighted: the rest dims and the part "
+                        + "glows. Mods name their parts (e.g. eden_ld:hub/tab/mail); use it on pinned lines, which leave "
+                        + "the screen visible. A Wait For on \"screen part shown\" checks the player opened it.");
                 java.util.Set<String> starts = entryCandidates();
                 if (starts.contains(d.id()) && starts.size() > 1) {
                     number("entry priority (higher wins)", String.valueOf(d.priority()), s -> applyNode(x -> ((DialogNode) x).withPriority(Parse.intOr(s, d.priority()))));

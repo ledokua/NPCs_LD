@@ -30,6 +30,8 @@ public final class ClientDialogState {
     private static @Nullable DialogPayloads.Update current;
     private static @Nullable DialogPresentation presentation;
     private static @Nullable CanvasOverlay.Handle overlay;
+    /** The current line's spotlight on a screen part, if it names one. */
+    private static net.ledok.vectorlib.client.presentation.Spotlight.@Nullable Handle spotlight;
     /** The current line is pinned: a HUD overlay that never takes input, never leashes, and outlives foreign screens. */
     private static boolean pinned;
     /** One shot per line, so a self-continuing timer cannot fire twice and skip one. */
@@ -101,6 +103,7 @@ public final class ClientDialogState {
         }
         presentation = new DialogPresentation(finalStyle, view);
         Placement placement = DialogPlacements.of(finalStyle.placement(), payload.npcEntityId());
+        showSpotlight(view.highlight());
 
         Minecraft mc = Minecraft.getInstance();
         dialogLevel = mc.level;
@@ -144,6 +147,8 @@ public final class ClientDialogState {
         hiddenByPlayer = !hiddenByPlayer;
         if (hiddenByPlayer) hideOverlay();
         else rebuildOverlay();
+        // Tucking the panel away hides the part it points at too: the two belong together.
+        showSpotlight(hiddenByPlayer ? java.util.Optional.empty() : current.view().highlight());
     }
 
     /** (Re)build the overlay from the current presentation — after unhiding, or a GUI-scale change. */
@@ -363,6 +368,12 @@ public final class ClientDialogState {
         hiddenByPlayer = false;
         net.ledok.npcsld.client.watch.ClientWatches.clearAll();
         hideOverlay();
+        showSpotlight(java.util.Optional.empty());
+    }
+
+    private static void showSpotlight(java.util.Optional<String> part) {
+        if (spotlight != null) { spotlight.close(); spotlight = null; }
+        part.ifPresent(id -> spotlight = net.ledok.vectorlib.client.presentation.Spotlight.show(id));
     }
 
     private static void hideOverlay() {

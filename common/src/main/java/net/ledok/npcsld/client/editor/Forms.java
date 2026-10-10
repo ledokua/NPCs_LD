@@ -422,6 +422,12 @@ public final class Forms {
                 new Field<>("held for at least (ticks, 1 = a press)", Field.Kind.INT, List.of(),
                         c -> String.valueOf(c.heldTicks()),
                         (c, v) -> new KeyCondition(c.key(), Math.max(1, Parse.intOr(v, c.heldTicks()))))));
+        condition(ConditionTypes.PART_SHOWN, "screen part shown (client)", () -> new net.ledok.npcsld.dialog.condition.PartShownCondition(
+                        net.ledok.vectorlib.client.presentation.Spotlight.parts().stream().findFirst()
+                                .map(net.ledok.vectorlib.client.presentation.Spotlight.Part::id).orElse("mymod:screen/part")), Form.of(
+                new Field<>("screen part (a mod's named part)", Field.Kind.RESOURCE, List.of("@ui_parts"),
+                        net.ledok.npcsld.dialog.condition.PartShownCondition::part,
+                        (c, v) -> new net.ledok.npcsld.dialog.condition.PartShownCondition(v.trim()))));
         condition(ConditionTypes.SCREEN_OPEN, "screen open (client)", () -> new ScreenOpenCondition("inventory"), Form.of(
                 new Field<>("screen (empty = any screen at all)", Field.Kind.RESOURCE, List.of("@screens"),
                         ScreenOpenCondition::screen, (c, v) -> new ScreenOpenCondition(v.trim()))));

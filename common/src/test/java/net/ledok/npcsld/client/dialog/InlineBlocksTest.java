@@ -53,7 +53,7 @@ class InlineBlocksTest {
     private static java.util.List<String> payloads(net.minecraft.network.chat.Component shown) {
         java.util.List<String> out = new java.util.ArrayList<>();
         shown.visit((style, s) -> {
-            if (InlineIcons.FONT.equals(style.getFont())) out.add(net.ledok.npcsld.util.TextSize.payload(style.getInsertion()));
+            if (InlineIcons.FONT.equals(style.getFont())) out.add(net.ledok.vectorlib.text.TextSize.payload(style.getInsertion()));
             return java.util.Optional.<Void>empty();
         }, net.minecraft.network.chat.Style.EMPTY);
         return out;
@@ -89,7 +89,7 @@ class InlineBlocksTest {
                 // Inline and as a block, in plain text and in a heading (whose glyphs carry a size before the payload).
                 var inline = payloads(InlineIcons.apply(Component.literal("a {npc_head} b"), true, 8, face));
                 assertEquals(java.util.List.of("npcs_ld:npc_head|" + token), inline);
-                var block = payloads(InlineIcons.apply(net.ledok.npcsld.util.MarkdownText.parse("# a {npc_head|32x32|left}"), true, 8, face));
+                var block = payloads(InlineIcons.apply(net.ledok.vectorlib.text.MarkdownText.parse("# a {npc_head|32x32|left}"), true, 8, face));
                 assertEquals(1, block.size(), block.toString());
                 String[] parts = block.get(0).split("\\|");
                 assertEquals(java.util.List.of("npcs_ld:block", "npc_head", token, "1", "32", "32", "left"), java.util.List.of(parts));

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 — screen-part spotlights; rich text shared through VectorLib
+
+- **Point at screen parts.** A Dialog line's new **highlight** field spotlights a named part of the open
+  VectorLib screen while the line shows — the rest dims, the part glows — and a new client-reported condition,
+  **screen part shown** (`npcs_ld:part_shown`), waits until a part is visible ("open your mail" passes once the
+  mail page shows). Parts are named by the mod that draws the screen (Eden_LD names its whole Hub); the editor
+  lists them. Needs VectorLib 0.6.0 (bundled).
+
+- **The rich text editor and Markdown now live in VectorLib** (0.2.7, bundled), so other mods share one copy:
+  `MarkdownText`, `TextSize`, the Markdown toolbar edits and the editor popup moved to VectorLib's
+  `net.ledok.vectorlib.text` / `client.text`. NPCs_LD plugs its placeholders ({PH} menu with the `{t:}`, `{key:}`,
+  `{item:}` and `{image:}` pickers), its placeholder preview and the styled dialog/bubble preview into it. Nothing
+  changes in play or in the editor, and stored texts read and save byte-identical. Addons that imported
+  `net.ledok.npcsld.util.MarkdownText` or `TextSize` import them from `net.ledok.vectorlib.text` instead.
+
 ## 1.0.0 — first public release (Fabric + NeoForge 1.21.1)
 
 NPCs with node-graph dialogs, authored entirely in-game. What ships:

@@ -87,7 +87,7 @@ public final class GraphValidator {
                 out.add(new Problem(Severity.WARNING, nodeId, path, problem));
             }
         }
-        for (String problem : net.ledok.npcsld.util.MarkdownText.problems(text, surface)) {
+        for (String problem : net.ledok.vectorlib.text.MarkdownText.problems(text, surface.sizeProblem())) {
             out.add(new Problem(Severity.WARNING, nodeId, path, problem));
         }
     }

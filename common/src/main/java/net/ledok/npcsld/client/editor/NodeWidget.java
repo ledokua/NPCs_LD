@@ -91,6 +91,7 @@ public final class NodeWidget extends Widget {
                 d.style().ifPresent(s -> lines.add("§7style " + s.getPath()));
                 if (d.priority() != 0) lines.add("§7priority " + d.priority());
                 if (d.autoContinue() > 0) lines.add("§7continues after " + d.autoContinue() + "t");
+                d.highlight().ifPresent(h -> lines.add("§6✦ " + clip(h, 22)));
             }
             case OptionNode o -> {
                 lines.add(clip(o.text().getString(), 24));

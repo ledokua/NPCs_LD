@@ -1,5 +1,6 @@
 package net.ledok.npcsld.util;
 
+import net.ledok.vectorlib.text.MarkdownText;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 

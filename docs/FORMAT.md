@@ -143,12 +143,14 @@ Standard names: `in`, `out`, `next`, `options`, `true`, `false`, `value`, `input
 | `presentation` | `"screen"` \| `"world_anchored"` \| `"in_world"` \| `"pinned"` | no | style's placement mode |
 | `priority` | int | no | `0` |
 | `auto_continue` | int 0..72000 | no | `0` (= never) |
+| `highlight` | string (a mod's screen-part id, e.g. `"eden_ld:hub/tab/mail"`) | no | none |
 
 Ports: in `in` (flow, multi); out `options` (flow, multi), `next` (flow, single).
 - `presentation` is validated by the codec (`DialogNode.PRESENTATIONS`); any other string fails to parse.
 - `style` references a style loaded from `assets/<ns>/npc_styles/*.json` or client `config/npcs_ld/styles/**`; unknown ids log a warning and fall back to the default style.
 - `text`/`speaker` are [Markdown](#text-formatting-markdown) with `{player}`, `{t:lang.key}` placeholders, or text-component objects. Headings and `{size:}` apply in `text`; in `speaker` they are drawn at normal size + validator WARNING.
 - `auto_continue` counts from when the text finished typing, only when no enabled option exists.
+- `highlight` spotlights that part of the open VectorLib screen while the line shows (the rest dims, the part gets a pulsing outline; nothing is drawn while the part isn't on screen). Meant for `pinned` lines, which leave screens visible. Ids come from the mods that name their parts (VectorLib `Spotlight.register`); the editor lists them.
 
 ### `npcs_ld:option` — a player choice
 
@@ -207,7 +209,7 @@ Ports: in `in`; out `next` (single).
 | `progress_label` | Markdown string (one line: headings and sizes drawn at normal size + WARNING) | no | `""` |
 
 Ports: in `in`; out `success` (single), `timeout` (single).
-`condition` (singular) is read only when `conditions` is empty/absent; the editor always writes `conditions`. Writing both = `conditions` wins. Only one client-reported condition (`key` / `screen_open`) per wait_for is allowed — a second one is a validator ERROR.
+`condition` (singular) is read only when `conditions` is empty/absent; the editor always writes `conditions`. Writing both = `conditions` wins. Only one client-reported condition (`key` / `screen_open` / `part_shown`) per wait_for is allowed — a second one is a validator ERROR.
 
 ### `npcs_ld:random`
 
@@ -301,7 +303,7 @@ Text fields (`text`, `speaker` on dialog; `text` on option/bubble; `message.text
 
 ### Text formatting (Markdown)
 
-Applies to every text field above, to `wait_for.progress_label`, and to `{t:}` values (npc_lang tables; the client's lang files, for `{t:}` keys only). `MarkdownText` parses, `Codecs.TEXT` is the codec.
+Applies to every text field above, to `wait_for.progress_label`, and to `{t:}` values (npc_lang tables; the client's lang files, for `{t:}` keys only). `MarkdownText` (VectorLib, `net.ledok.vectorlib.text`) parses, `Codecs.TEXT` is the codec.
 
 - **Emphasis:** `**bold**`, `*italic*`, `***bold italic***`, `__underline__`, `~~strikethrough~~`, `||obfuscated||`. A `*` run of 1–3 and a `_`/`~`/`|` run of exactly 2 is a marker; any other run is literal (single `_` never styles: `snake_case`, `x_x`). An opening marker must be followed by a non-space, a closing one preceded by a non-space (skipping matched span tokens); a marker that can do neither is literal. Markers pair within one line only; unmatched markers are literal. Overlaps nest: a closer discards the openers opened after its match (`**a *b** c*` → bold `a *b`, then literal ` c*`); `*` and `**` never pair with each other, `***` pairs with either and splits (`***a** b*` → `a` bold italic, ` b` italic).
 - **Spans:** `{#rrggbb}` (6 hex digits, any case) and `{size:N}` (`N` = 1–4 digits with optional 1–4 decimals) open, `{/}` closes the innermost open span of either kind. Spans may run across newlines; the innermost color and the innermost size win (sizes don't multiply). An opener never closed and a `{/}` closing nothing stay literal + WARNING; `{#ff88}`-style colors and `{size:big}`-style sizes stay literal + WARNING; a size outside 0.5–4 is kept, clamped when drawn + WARNING.
@@ -386,7 +388,7 @@ Every key string is quoted exactly as the codec declares it.
 
 **Parked waits persist.** A session parked in a `wait` / `wait_for` is written to `world/data/npcs_ld/parked.dat` on disconnect, server stop, `/npcs_ld dialog pause`, or when a different NPC's conversation cuts in — and re-armed on join, on `dialog continue`, or the moment the interrupting conversation ends. Records stack per player (newest resumed first, capped at 8, oldest dropped); a fresh start of a graph drops that graph's parked copies (no double-run of already-satisfied waits). Counting conditions store their *completed amount* (so "3 of 5" survives a restart clearing the in-memory tallies), the remaining `timeout_ticks` freeze while parked, and a record whose graph / group / wait node no longer exists is dropped. Nodes are found again **by id** — renaming ids in an edit orphans in-flight records.
 
-**Client-reported** (`ClientCondition`): `key`, `screen_open`. Shipped to the client inside a wait_for; only one per wait_for (validator ERROR otherwise). Elsewhere always false.
+**Client-reported** (`ClientCondition`): `key`, `screen_open`, `part_shown`. Shipped to the client inside a wait_for; only one per wait_for (validator ERROR otherwise). Elsewhere always false.
 
 **Placeholders** (server-side; dialog text, `message.text`, `run_command.command`, `progress_label`): `{player}`, `{player_uuid}`, `{npc}`, `{npc_uuid}`, `{x}` `{y}` `{z}`, `{t:some.lang.key}`. Client-side, in dialog text (lines, options, speaker, bubbles, `progress_label`): `{key:key.inventory}`, `{item:minecraft:diamond_sword}` (inline icon). `{item:#minecraft:logs}` names an item tag: the icon cycles through its items once a second; in `message.text` it becomes the tag's name (client translation `tag.item.<ns>.<path>`, else `#id`) with its items on hover; an unknown or empty tag → left as written + validator WARNING (datapack dialogs are judged once the server has bound tags, at startup and after each `/reload`; a tag `/reload` removed counts as unknown). `{item:}` arguments follow `|` in any order and are recognized by shape: `x12` count (drawn after the icon), `light0`–`light15` light level where the item is drawn in the world (speech bubbles, `in_world` dialogs: shaded like its HUD icon at level/15 brightness; unwritten → the resource-pack style's `bubble.item_light` / `placement.item_light`, default 8; in `message.text` no effect + validator WARNING), `64x64` size and `left`/`center`/`right`/`fit` position (make it a block, below); anything else → validator WARNING. Unknown id or malformed placeholder → left as written + validator WARNING. In `message.text` `{item:}` becomes the item's hoverable `[Name]`. `{image:minecraft:item/diamond_sword}` (client-side, dialog text only): an inline texture at line height, as wide as its aspect makes it (at most 128 px); the id is a texture path in which `textures/` and `.png` may be left out (`minecraft:textures/item/diamond_sword.png` is the same); animated textures (`.png.mcmeta`) play; a texture the client's resource packs lack → left as written (the server cannot check textures). `{image:}` arguments: `64x64` size and `left`/`center`/`right`/`fit` position (make it a block, below); anything else, a count included → validator WARNING. Invalid path or malformed placeholder → left as written + validator WARNING; in `message.text` → left as written + validator WARNING. `{player_head}` (client-side, dialog text only; no id): the viewing client's own player face — the skin's 8×8 face (UV 8,8) with the hat layer (UV 40,8) over it — as a square inline image at line height; each viewer sees their own head (in a bubble too), read from their skin at draw time (the default skin until theirs has loaded, or with no player). The server leaves it untouched. Arguments: `64x64` size and `left`/`center`/`right`/`fit` position (make it a block, below; an unsized head block is 16×16); anything else, a count or light included → validator WARNING. Malformed placeholder → left as written + validator WARNING; in `message.text` → left as written + validator WARNING. `{npc_head}` (client-side, dialog text only; no id): the face of the NPC who is talking, drawn and written exactly like `{player_head}` (same UVs, arguments, block size and warnings; chat messages "cannot show NPC heads"), but the same for every viewer. Which NPC: the conversation's NPC (`npcEntityId`) for dialog `text`, options, `speaker`, `progress_label` and the history log; the bubble's own NPC in bubble `text`; the edited NPC in the editor's previews. The client takes the NPC's `skin` and `model` when the text is displayed and carries them in the glyph, so the history log keeps the face after the NPC unloads; the texture is looked up when drawn (the default skin until a `player`/`url` skin has loaded). An NPC with `mob_model` still shows its `skin` setting's face. No NPC (a dialog opened by command, the entity not loaded on the client, an editor without an NPC) → the default skin's (Steve's) face. The server leaves it untouched (`{npc}` is filled, `{npc_head}` is not), in `{t:}` values too. **Blocks:** an `{item:}`, `{image:}`, `{player_head}` or `{npc_head}` with a size and/or position, in wrapped dialog text (dialog `text`, bubble `text`, and the history log), gets a line of its own — line breaks are added around it unless the text already breaks there, and spaces next to it are dropped. Size `WxH` is in the text's unscaled pixels (unwritten: the texture's frame size; items 16×16); position `center` (default), `left`, `right`, or `fit` (width = the text's wrap width, height following the written size's ratio or the texture's aspect); a block wider than the wrap width shrinks proportionally; a block item's count > 1 is drawn at its bottom-right corner. In one-line text (option `text`, `speaker`, `progress_label`) sizes and positions are ignored — drawn inline — + validator WARNING; in `message.text` they have no effect + validator WARNING.
 
@@ -414,6 +416,7 @@ Every key string is quoted exactly as the codec declares it.
 - `npc_distance` — `{"min": 0.0, "max": 8.0}` blocks to the NPC (or the conversation anchor).
 - `key` — **client-reported** `{"key": "key.inventory", "held_ticks": 1}`; a key-mapping name; `held_ticks` 1–72000 default 1.
 - `screen_open` — **client-reported** `{"screen": "inventory"}`; default `""` = any screen. Aliases: `inventory`, `ftbquests:book`, `puffish_skills:screen`; otherwise class full/simple name.
+- `part_shown` — **client-reported** `{"part": "eden_ld:hub/page/mail"}`; required, non-blank. A named part of the open VectorLib screen is visible (a page once its tab is opened, a window once it opens). Pairs with a dialog line's `highlight`.
 - `block_broken` — **counting** `{"block": "#minecraft:logs", "amount": 5}` (vanilla *blocks mined* stat).
 - `entity_killed` — **counting** `{"entity": "#minecraft:skeletons", "amount": 3}`.
 - `item_used` — **counting** `{"item": "minecraft:ender_eye", "amount": 1}`.
@@ -452,7 +455,7 @@ Every key string is quoted exactly as the codec declares it.
 
 **Counting (progress-capable):** `npcs_ld:block_broken`, `entity_killed`, `item_used`, `damage_dealt`*, `openpartiesandclaims:claim_count`, `chunks_claimed`*, `spell_engine:spell_count`, `cast_spell`*, `bind_spell`*, `waystones:activated_count`, `teleported`*, `economy_ld:bought`*.
 **Wait-For-only** (`*` above, plus `npcs_ld:talked_again`).
-**Client-reported:** `npcs_ld:key`, `npcs_ld:screen_open`.
+**Client-reported:** `npcs_ld:key`, `npcs_ld:screen_open`, `npcs_ld:part_shown`.
 
 ## 5. Gotchas
 

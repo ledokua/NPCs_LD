@@ -65,6 +65,7 @@ public final class ClientWatches {
         boolean pass = switch (c) {
             case KeyCondition k -> keyPass(k, mc);
             case ScreenOpenCondition s -> ClientScreenAliases.test(s.screen(), mc.screen);
+            case net.ledok.npcsld.dialog.condition.PartShownCondition p -> net.ledok.vectorlib.client.presentation.Spotlight.isShown(p.part());
             default -> false;
         };
         if (pass) {

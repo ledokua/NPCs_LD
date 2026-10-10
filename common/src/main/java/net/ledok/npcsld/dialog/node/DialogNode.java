@@ -23,6 +23,8 @@ import java.util.Optional;
  * @param presentation presentation override: one of {@link #PRESENTATIONS} (M2.4).
  * @param priority     when several entry candidates pass, the highest priority starts the conversation.
  * @param autoContinue ticks to wait after the text finishes before continuing on its own; 0 never does.
+ * @param highlight    a named part of the open VectorLib screen to spotlight while this line shows (a mod's node id,
+ *                     e.g. {@code eden_ld:hub/tab/mail}); for pinned lines, which leave screens visible.
  */
 public final class DialogNode extends GraphNode {
     /** Cap on {@link #autoContinue}: an hour, matching {@code PassiveEntryNode}'s restart delay. */
@@ -44,7 +46,8 @@ public final class DialogNode extends GraphNode {
             ResourceLocation.CODEC.optionalFieldOf("style").forGetter(n -> n.style),
             PRESENTATION_CODEC.optionalFieldOf("presentation").forGetter(n -> n.presentation),
             Codec.INT.optionalFieldOf("priority", 0).forGetter(n -> n.priority),
-            Codec.intRange(0, MAX_AUTO_CONTINUE).optionalFieldOf("auto_continue", 0).forGetter(n -> n.autoContinue)
+            Codec.intRange(0, MAX_AUTO_CONTINUE).optionalFieldOf("auto_continue", 0).forGetter(n -> n.autoContinue),
+            Codec.STRING.optionalFieldOf("highlight").forGetter(n -> n.highlight)
     ).apply(i, DialogNode::new));
 
     private final Component text;
@@ -53,10 +56,11 @@ public final class DialogNode extends GraphNode {
     private final Optional<String> presentation;
     private final int priority;
     private final int autoContinue;
+    private final Optional<String> highlight;
 
     public DialogNode(Common common, Component text, Optional<Component> speaker,
                       Optional<ResourceLocation> style, Optional<String> presentation, int priority,
-                      int autoContinue) {
+                      int autoContinue, Optional<String> highlight) {
         super(common);
         this.text = text;
         this.speaker = speaker;
@@ -64,10 +68,11 @@ public final class DialogNode extends GraphNode {
         this.presentation = presentation;
         this.priority = priority;
         this.autoContinue = autoContinue;
+        this.highlight = highlight.filter(s -> !s.isBlank());
     }
 
     public static DialogNode of(String id, Component text) {
-        return new DialogNode(Common.of(id), text, Optional.empty(), Optional.empty(), Optional.empty(), 0, 0);
+        return new DialogNode(Common.of(id), text, Optional.empty(), Optional.empty(), Optional.empty(), 0, 0, Optional.empty());
     }
 
     public Component text() { return text; }
@@ -77,10 +82,12 @@ public final class DialogNode extends GraphNode {
     public int priority() { return priority; }
     /** Ticks after the text is fully shown before the line continues by itself; 0 = never. */
     public int autoContinue() { return autoContinue; }
+    /** The screen part spotlighted while this line shows (see the class docs); empty = none. */
+    public Optional<String> highlight() { return highlight; }
 
     private DialogNode copy(Common c, Component txt, Optional<Component> spk, Optional<ResourceLocation> st,
                             Optional<String> pres, int prio, int auto) {
-        return new DialogNode(c, txt, spk, st, pres, prio, auto);
+        return new DialogNode(c, txt, spk, st, pres, prio, auto, highlight);
     }
 
     public DialogNode withText(Component t) { return copy(common, t, speaker, style, presentation, priority, autoContinue); }
@@ -88,6 +95,9 @@ public final class DialogNode extends GraphNode {
     public DialogNode withStyle(Optional<ResourceLocation> s) { return copy(common, text, speaker, s, presentation, priority, autoContinue); }
     public DialogNode withPresentation(Optional<String> p) { return copy(common, text, speaker, style, p, priority, autoContinue); }
     public DialogNode withPriority(int p) { return copy(common, text, speaker, style, presentation, p, autoContinue); }
+    public DialogNode withHighlight(Optional<String> h) {
+        return new DialogNode(common, text, speaker, style, presentation, priority, autoContinue, h);
+    }
     public DialogNode withAutoContinue(int ticks) {
         return copy(common, text, speaker, style, presentation, priority, Math.max(0, Math.min(MAX_AUTO_CONTINUE, ticks)));
     }

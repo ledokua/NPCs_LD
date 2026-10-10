@@ -25,7 +25,7 @@ import java.util.Optional;
  * <p>
  * {@code showProgress} renders a live progress row on the player's dialog while the wait is parked on a
  * counting condition ("Zombies slain — 3 / 5"), labelled {@code progressLabel} (blank = just the numbers), a
- * Markdown string ({@link net.ledok.npcsld.util.MarkdownText}) parsed once into {@link #progressLabelText()}.
+ * Markdown string ({@link net.ledok.vectorlib.text.MarkdownText}) parsed once into {@link #progressLabelText()}.
  * With several counting conditions it shows the first one not yet complete, moving on as each finishes.
  */
 public final class WaitForNode extends GraphNode {
@@ -104,7 +104,7 @@ public final class WaitForNode extends GraphNode {
     /** {@link #progressLabel()} parsed as Markdown, once per node. */
     public net.minecraft.network.chat.Component progressLabelText() {
         net.minecraft.network.chat.Component text = progressLabelText;
-        if (text == null) progressLabelText = text = net.ledok.npcsld.util.MarkdownText.parse(progressLabel);
+        if (text == null) progressLabelText = text = net.ledok.vectorlib.text.MarkdownText.parse(progressLabel);
         return text;
     }
 

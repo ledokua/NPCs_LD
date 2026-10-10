@@ -41,10 +41,16 @@ public final class DialogPayloads {
      * and decode must stay in the same field order.
      *
      * @param autoContinueTicks ticks to wait after the text finishes before continuing on its own; 0 never does.
+     * @param highlight         the screen part to spotlight while the line shows (a VectorLib node id), if any.
      */
     public record DialogView(Component speaker, Component text, List<OptionView> options, boolean canContinue,
                              Optional<ResourceLocation> style, Optional<String> presentation,
-                             int autoContinueTicks) {
+                             int autoContinueTicks, Optional<String> highlight) {
+        public DialogView(Component speaker, Component text, List<OptionView> options, boolean canContinue,
+                          Optional<ResourceLocation> style, Optional<String> presentation, int autoContinueTicks) {
+            this(speaker, text, options, canContinue, style, presentation, autoContinueTicks, Optional.empty());
+        }
+
         private static final StreamCodec<RegistryFriendlyByteBuf, List<OptionView>> OPTIONS =
                 OptionView.STREAM_CODEC.apply(ByteBufCodecs.list());
         private static final StreamCodec<RegistryFriendlyByteBuf, Optional<ResourceLocation>> STYLE =
@@ -62,6 +68,7 @@ public final class DialogPayloads {
                 STYLE.encode(buf, v.style());
                 PRESENTATION.encode(buf, v.presentation());
                 ByteBufCodecs.VAR_INT.encode(buf, v.autoContinueTicks());
+                PRESENTATION.encode(buf, v.highlight());
             }
 
             @Override
@@ -73,7 +80,8 @@ public final class DialogPayloads {
                         ByteBufCodecs.BOOL.decode(buf),
                         STYLE.decode(buf),
                         PRESENTATION.decode(buf),
-                        ByteBufCodecs.VAR_INT.decode(buf));
+                        ByteBufCodecs.VAR_INT.decode(buf),
+                        PRESENTATION.decode(buf));
             }
         };
     }

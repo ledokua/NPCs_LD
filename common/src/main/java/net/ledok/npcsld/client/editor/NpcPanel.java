@@ -9,7 +9,7 @@ import net.ledok.npcsld.npc.NpcData;
 import net.ledok.npcsld.npc.NpcEntity;
 import net.ledok.npcsld.npc.NpcPose;
 import net.ledok.npcsld.npc.SkinSource;
-import net.ledok.npcsld.util.MarkdownText;
+import net.ledok.vectorlib.text.MarkdownText;
 import net.ledok.vectorlib.client.canvas.Rect;
 import net.ledok.vectorlib.client.canvas.Shapes;
 import net.ledok.vectorlib.client.canvas.Stroke;

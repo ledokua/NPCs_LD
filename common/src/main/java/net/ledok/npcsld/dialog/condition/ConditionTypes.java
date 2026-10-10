@@ -31,6 +31,7 @@ public final class ConditionTypes {
     public static final ConditionType<NpcDistanceCondition> NPC_DISTANCE = register("npc_distance", new ConditionType<>(NpcDistanceCondition.CODEC));
     public static final ConditionType<KeyCondition> KEY = register("key", new ConditionType<>(KeyCondition.CODEC));
     public static final ConditionType<ScreenOpenCondition> SCREEN_OPEN = register("screen_open", new ConditionType<>(ScreenOpenCondition.CODEC));
+    public static final ConditionType<PartShownCondition> PART_SHOWN = register("part_shown", new ConditionType<>(PartShownCondition.CODEC));
     public static final ConditionType<BlockBrokenCondition> BLOCK_BROKEN = register("block_broken", new ConditionType<>(BlockBrokenCondition.CODEC));
     public static final ConditionType<EntityKilledCondition> ENTITY_KILLED = register("entity_killed", new ConditionType<>(EntityKilledCondition.CODEC));
     public static final ConditionType<ItemUsedCondition> ITEM_USED = register("item_used", new ConditionType<>(ItemUsedCondition.CODEC));

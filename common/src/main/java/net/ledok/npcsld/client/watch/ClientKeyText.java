@@ -49,7 +49,7 @@ public final class ClientKeyText {
             options.add(new DialogPayloads.OptionView(o.index(), apply(o.text(), false, itemLight, npc), o.enabled()));
         }
         return new DialogPayloads.DialogView(apply(view.speaker(), false, itemLight, npc), apply(view.text(), true, itemLight, npc),
-                options, view.canContinue(), view.style(), view.presentation(), view.autoContinueTicks());
+                options, view.canContinue(), view.style(), view.presentation(), view.autoContinueTicks(), view.highlight());
     }
 
     /** Wrapped dialog text (a line's body, a bubble): sized items and images get lines of their own. */
@@ -75,7 +75,7 @@ public final class ClientKeyText {
     public static Component apply(Component text, boolean blocks, int itemLight,
                                   @Nullable net.ledok.npcsld.client.dialog.InlineIcons.NpcFace npc) {
         Component resolved = net.ledok.npcsld.client.dialog.ClientLangText.resolve(text);
-        if (!blocks) resolved = net.ledok.npcsld.util.TextSize.strip(resolved);
+        if (!blocks) resolved = net.ledok.vectorlib.text.TextSize.strip(resolved);
         return net.ledok.npcsld.client.dialog.InlineIcons.apply(keys(resolved), blocks, itemLight, npc);
     }
 

@@ -2,7 +2,7 @@ package net.ledok.npcsld.client.dialog;
 
 import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.util.Placeholders;
-import net.ledok.npcsld.util.TextSize;
+import net.ledok.vectorlib.text.TextSize;
 import net.minecraft.SharedConstants;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;

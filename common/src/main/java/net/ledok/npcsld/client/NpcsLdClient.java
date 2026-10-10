@@ -14,7 +14,7 @@ public final class NpcsLdClient {
             return level != null ? level.registryAccess() : null;
         });
         net.ledok.npcsld.client.dialog.InlineIcons.register();
-        net.ledok.npcsld.client.dialog.TextSizes.register();
+        net.ledok.vectorlib.client.text.TextSizes.register();
         RenderEvents.onHudRender(HudRenderStage.OVERLAY, ctx -> {
             ClientDialogState.tickOverlay(ctx.partialTick());
             net.ledok.npcsld.client.npc.NpcBubbles.tick();
@@ -39,6 +39,12 @@ public final class NpcsLdClient {
                 });
         net.ledok.npcsld.client.editor.SuggestionPicker.register("@screens",
                 net.ledok.npcsld.client.watch.ClientScreenAliases::ids);
+        // Screen parts other mods named for spotlights (VectorLib's catalog), labelled with what they are.
+        net.ledok.npcsld.client.editor.SuggestionPicker.register("@ui_parts",
+                () -> net.ledok.vectorlib.client.presentation.Spotlight.parts().stream()
+                        .map(net.ledok.vectorlib.client.presentation.Spotlight.Part::id).toList(),
+                id -> net.ledok.vectorlib.client.presentation.Spotlight.parts().stream().filter(p -> p.id().equals(id))
+                        .findFirst().map(p -> p.label().getString()).orElse(null));
         // Editor forms for the common-level compat; same guard-then-load pattern as NpcsLd.init().
         var platform = net.ledok.vectorlib.platform.Services.PLATFORM;
         // The give-item form only grows its power-level field if the scaler is set before the Forms class

@@ -32,7 +32,7 @@ import java.util.stream.Stream;
  * </ul>
  * Keys are matched against each player's own client language, falling back to {@code en_us}. A key the
  * server does not know is sent as an ordinary translatable component instead, so client resource packs
- * still work; when both know it, the server wins. Values are Markdown (see {@link net.ledok.npcsld.util.MarkdownText}),
+ * still work; when both know it, the server wins. Values are Markdown (see {@link net.ledok.vectorlib.text.MarkdownText}),
  * so one key can hold a whole styled line; {@link #lookupText} parses each value once.
  */
 public final class ServerLang extends SimpleJsonResourceReloadListener {
@@ -139,7 +139,7 @@ public final class ServerLang extends SimpleJsonResourceReloadListener {
 
     /** {@link #lookup} parsed as Markdown; each distinct value is parsed once until the tables reload. */
     public Optional<net.minecraft.network.chat.Component> lookupText(ServerPlayer player, String key) {
-        return lookup(player, key).map(v -> parsed.computeIfAbsent(v, net.ledok.npcsld.util.MarkdownText::parse));
+        return lookup(player, key).map(v -> parsed.computeIfAbsent(v, net.ledok.vectorlib.text.MarkdownText::parse));
     }
 
     /**

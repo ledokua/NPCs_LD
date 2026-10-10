@@ -81,7 +81,7 @@ final class FormFields {
                 case COMPONENT -> {
                     String json = f.get().apply(value);
                     java.util.Optional<String> markdown = Forms.fromJson(net.minecraft.network.chat.ComponentSerialization.CODEC, json)
-                            .flatMap(net.ledok.npcsld.util.MarkdownText::serialize);
+                            .flatMap(net.ledok.vectorlib.text.MarkdownText::serialize);
                     if (markdown.isEmpty()) {
                         // Markdown can't express it (a translation, click events…): edit the JSON component.
                         label(stack, f.label() + " (JSON text component)");
@@ -91,7 +91,7 @@ final class FormFields {
                         break;
                     }
                     Consumer<String> applyMarkdown = s -> apply.accept(Forms.toJson(net.minecraft.network.chat.ComponentSerialization.CODEC,
-                            net.ledok.npcsld.util.MarkdownText.parse(s)));
+                            net.ledok.vectorlib.text.MarkdownText.parse(s)));
                     label(stack, f.label());
                     Stack row = Stack.horizontal().spacing(2);
                     TextField t = new TextField(inner - 18, markdown.get(), applyMarkdown);
@@ -100,10 +100,10 @@ final class FormFields {
                     Button edit = Button.of(16, "✎", null);
                     // Component form fields are message action texts (the only kind there is).
                     edit.onClick(() -> TextEditor.open(canvas, "Edit " + f.label(),
-                            net.ledok.npcsld.util.MarkdownText.parse(t.text()),
+                            net.ledok.vectorlib.text.MarkdownText.parse(t.text()),
                             net.ledok.npcsld.util.PlaceholderCatalog.Scope.MESSAGE, comp -> {
-                                String s = net.ledok.npcsld.util.MarkdownText.serialize(comp)
-                                        .orElseGet(() -> net.ledok.npcsld.util.MarkdownText.escape(comp.getString()));
+                                String s = net.ledok.vectorlib.text.MarkdownText.serialize(comp)
+                                        .orElseGet(() -> net.ledok.vectorlib.text.MarkdownText.escape(comp.getString()));
                                 t.text(s);
                                 applyMarkdown.accept(s);
                             }));

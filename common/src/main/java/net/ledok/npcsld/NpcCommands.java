@@ -17,7 +17,7 @@ import net.ledok.npcsld.npc.NpcPreset;
 import net.ledok.npcsld.npc.NpcPresets;
 import net.ledok.npcsld.npc.NpcsLdEntities;
 import net.ledok.npcsld.npc.SkinSource;
-import net.ledok.npcsld.util.MarkdownText;
+import net.ledok.vectorlib.text.MarkdownText;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;

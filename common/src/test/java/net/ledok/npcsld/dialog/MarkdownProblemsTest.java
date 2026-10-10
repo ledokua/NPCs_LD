@@ -4,7 +4,7 @@ import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.dialog.node.BubbleNode;
 import net.ledok.npcsld.dialog.node.DialogNode;
 import net.ledok.npcsld.dialog.node.OptionNode;
-import net.ledok.npcsld.util.MarkdownText;
+import net.ledok.vectorlib.text.MarkdownText;
 import net.ledok.npcsld.util.PlaceholderArgs.Surface;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.Component;
@@ -26,7 +26,7 @@ class MarkdownProblemsTest {
     }
 
     private static List<String> problems(String markdown, Surface surface) {
-        return MarkdownText.problems(MarkdownText.parse(markdown), surface);
+        return MarkdownText.problems(MarkdownText.parse(markdown), surface.sizeProblem());
     }
 
     @Test
@@ -63,7 +63,7 @@ class MarkdownProblemsTest {
                 "{item:#minecraft:logs|x12} and {t:some.key}", "5*3 and snake_case", "Привіт, {npc}", "")) {
             for (Surface surface : Surface.values()) assertEquals(List.of(), problems(ok, surface), ok + " on " + surface);
         }
-        assertEquals(List.of(), MarkdownText.problems(Component.translatable("npcs_ld.option.yes"), Surface.LINE));
+        assertEquals(List.of(), MarkdownText.problems(Component.translatable("npcs_ld.option.yes"), Surface.LINE.sizeProblem()));
     }
 
     @Test

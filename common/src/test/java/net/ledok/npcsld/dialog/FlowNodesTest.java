@@ -192,7 +192,8 @@ class FlowNodesTest {
                 true,
                 Optional.of(ResourceLocation.parse("npcs_ld:parchment")),
                 Optional.of("in_world"),
-                140);
+                140,
+                Optional.of("eden_ld:hub/tab/mail"));
 
         DialogPayloads.DialogView back = roundTrip(sent);
         assertEquals(sent.speaker().getString(), back.speaker().getString());
@@ -204,6 +205,7 @@ class FlowNodesTest {
         assertEquals(sent.style(), back.style());
         assertEquals(sent.presentation(), back.presentation());
         assertEquals(140, back.autoContinueTicks());
+        assertEquals(Optional.of("eden_ld:hub/tab/mail"), back.highlight());
     }
 
     @Test
@@ -215,6 +217,7 @@ class FlowNodesTest {
         assertEquals(Optional.empty(), back.style());
         assertEquals(Optional.empty(), back.presentation());
         assertEquals(0, back.autoContinueTicks());
+        assertEquals(Optional.empty(), back.highlight());
     }
 
     private static DialogPayloads.DialogView roundTrip(DialogPayloads.DialogView v) {

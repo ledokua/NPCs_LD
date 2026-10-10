@@ -14,7 +14,7 @@ import net.ledok.npcsld.util.ItemPlaceholders;
 import net.ledok.npcsld.util.NpcHeadPlaceholders;
 import net.ledok.npcsld.util.PlaceholderArgs;
 import net.ledok.npcsld.util.PlayerHeadPlaceholders;
-import net.ledok.npcsld.util.TextSize;
+import net.ledok.vectorlib.text.TextSize;
 import net.ledok.vectorlib.client.canvas.CanvasNode;
 import net.ledok.vectorlib.client.canvas.CanvasRenderContext;
 import net.ledok.vectorlib.client.canvas.TextNode;
