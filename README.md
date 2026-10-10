@@ -124,7 +124,7 @@ A dialog's **presentation** decides whether the player is held in place — not 
 | `screen` | held still, cursor free | click a row, `1`–`9`, or Enter |
 | `world_anchored` | held still, cursor free | same |
 | `in_world` | **keeps walking** | click (either button) the billboard where you are pointing; Enter continues, Esc leaves |
-| `pinned` | **keeps walking** | never — it takes no input at all; it advances by `auto_continue` or a **Wait For** node |
+| `pinned` | **keeps walking** | by `auto_continue` or a **Wait For** node; over an open screen, a line that continues by itself also takes a left click (finish typing, then continue) |
 
 `in_world` deliberately leaves the number keys **and Space** alone — Space is jump, and the point of the
 mode is that you can still move. Walk far enough from the NPC and the conversation closes itself. A line
@@ -135,8 +135,14 @@ with no NPC to hang on (one opened by command) falls back to `screen` and holds 
 while the instruction stays visible. The one exception is the **pause menu**: Esc means "step away from
 the game", so there the overlay dims underneath it like the rest of the HUD instead of covering the
 buttons — and it stays underneath everything Esc leads to (settings, controls, resource packs) until
-you are back in the game. Clicks and keys all go to the game, so a pinned line must carry
-`auto_continue` or lead into a Wait For; the validator reminds you. There is no leash and no close button
+you are back in the game. Keys all go to the game, so a pinned line must carry `auto_continue` or lead
+into a Wait For; the validator reminds you. While a screen is open (the Hub, a quest book), a line
+**with** `auto_continue` (one meant to be read, not acted on) also takes the **left click**, like a game
+tutorial: the first click finishes the typing, the next moves on at once instead of waiting out the timer,
+and the screen doesn't get that click. So give such reading lines a generous timer, 30 seconds
+(`auto_continue: 600`), and let players click through. In the world clicks always stay the player's — pinned
+lines also run free-walk quests — and lines that lead into a Wait For never take clicks: the player needs
+them for the task. There is no leash and no close button
 either: if walking out should end it, set the Wait For's *abandon radius* below. A player who finds the
 panel in the way can tuck it away with the **hide/show pinned dialog** key (unbound by default — bind it
 in Controls under "NPCs LD"): purely cosmetic, the conversation keeps running underneath, and the panel

@@ -304,7 +304,8 @@ public final class Inspector extends Widget {
                         s -> applyNode(x -> ((DialogNode) x).withPresentation(s.startsWith("(") ? Optional.empty() : Optional.of(s))));
                 note("screen and world anchored hold the player still; in world lets them keep walking and is "
                         + "answered by clicking the bubble (Esc leaves, Enter continues); pinned hovers on the HUD "
-                        + "and takes no input at all — advance it with auto-continue or a Wait For node.");
+                        + "and takes no keys — advance it with auto-continue or a Wait For node; with auto-continue and a "
+                        + "screen open, a left click finishes the typing, then continues.");
                 number("continue by itself after (ticks, 0 = never)", String.valueOf(d.autoContinue()),
                         s -> applyNode(x -> ((DialogNode) x).withAutoContinue(Parse.intOr(s, d.autoContinue()))));
                 note("20 ticks = 1 second. The count starts once the text has finished typing, and only runs "

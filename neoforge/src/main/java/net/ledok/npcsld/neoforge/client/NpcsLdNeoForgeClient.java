@@ -19,6 +19,12 @@ import java.util.ServiceLoader;
 public final class NpcsLdNeoForgeClient {
     public NpcsLdNeoForgeClient(IEventBus modBus) {
         NpcsLdClient.init();
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> NpcsLdClient.clientTick());
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.client.event.ScreenEvent.MouseButtonPressed.Pre e) -> {
+                    if (NpcsLdClient.screenClick(e.getButton())) e.setCanceled(true);
+                });
         // Addons register editor forms (and palette entries) as ServiceLoader providers of NpcsLdClientAddon.
         ServiceLoader.load(NpcsLdClientAddon.class).forEach(NpcsLdClientAddon::registerClient);
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent e) ->

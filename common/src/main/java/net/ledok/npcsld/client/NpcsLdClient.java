@@ -6,6 +6,31 @@ import net.ledok.vectorlib.client.render.RenderEvents;
 /** Loader-agnostic client init. */
 public final class NpcsLdClient {
     private NpcsLdClient() {}
+    /** Set by the HUD stage each frame it draws; the screen stage clears it after reading. */
+    private static boolean hudFrame;
+
+    /** Per-frame client work: the dialog overlay (auto-continue, leash) and NPC bubbles. */
+    private static void frame(float partialTick) {
+        ClientDialogState.tickOverlay(partialTick);
+        net.ledok.npcsld.client.npc.NpcBubbles.tick();
+    }
+
+    /**
+     * Every client tick, from the loader glue: client-reported wait_for watches. Not a render pass — screens and mods
+     * that skip the HUD (Xaero's world map) would stop a wait for that very screen from ever seeing it.
+     */
+    public static void clientTick() {
+        net.ledok.npcsld.client.watch.ClientWatches.tick();
+    }
+
+    /**
+     * A left click on any open screen, before the screen sees it; true = the dialog used it (the screen must not).
+     * Only on screens: in the world, left clicks stay the player's — pinned lines also run free-walk quests.
+     */
+    public static boolean screenClick(int button) {
+        return button == 0 && ClientDialogState.clickToContinue();
+    }
+
 
     public static void init() {
         // Registry-aware dialog serialization while a world is open (dedicated servers included).
@@ -16,9 +41,14 @@ public final class NpcsLdClient {
         net.ledok.npcsld.client.dialog.InlineIcons.register();
         net.ledok.vectorlib.client.text.TextSizes.register();
         RenderEvents.onHudRender(HudRenderStage.OVERLAY, ctx -> {
-            ClientDialogState.tickOverlay(ctx.partialTick());
-            net.ledok.npcsld.client.npc.NpcBubbles.tick();
-            net.ledok.npcsld.client.watch.ClientWatches.tick();
+            hudFrame = true;
+            frame(ctx.partialTick());
+        });
+        // Full-screen screens that skip the HUD (Xaero's world map) never reach the stage above, so a wait for that
+        // very screen would never see it: after such a screen draws, the frame's work runs here instead.
+        RenderEvents.onHudRender(HudRenderStage.SCREEN, ctx -> {
+            if (!hudFrame) frame(ctx.partialTick());
+            hudFrame = false;
         });
         // The stage above is dead outside a world, so it can never notice the world went away.
         net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(ClientDialogState::onDisconnected);

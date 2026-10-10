@@ -27,6 +27,10 @@ public final class NpcsLdFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         NpcsLdClient.init();
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(c -> NpcsLdClient.clientTick());
+        net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, w, h) ->
+                net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(screen).register(
+                        (s, mouseX, mouseY, button) -> !NpcsLdClient.screenClick(button)));
         // Addons register editor forms (and palette entries) via the "npcs_ld_client" entrypoint.
         net.fabricmc.loader.api.FabricLoader.getInstance()
                 .getEntrypoints("npcs_ld_client", net.ledok.npcsld.api.NpcsLdClientAddon.class)

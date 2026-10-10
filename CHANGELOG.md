@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.1
+
+- **Click through pinned lines on screens.** While a screen is open (the Hub, a quest book), a pinned line that
+  continues by itself (has auto-continue) also takes the left click, like a game tutorial: the first click finishes
+  the typing, the next moves on at once instead of waiting out the timer, and the screen doesn't get the click. In
+  the world clicks stay the player's (pinned lines also run free-walk quests), and lines that lead into a Wait For
+  never take clicks. Give such reading lines a generous timer (30 s) and let players click through.
+- **Fix: "open the world map" waits never passed.** Client-reported Wait For conditions (*screen open*, *key
+  pressed*, *screen part shown*) were checked from the HUD's render pass, which didn't run while Xaero's world map
+  was open. They're now checked every client tick, whatever is on screen. Auto-continue and the walk-around leash
+  also run after a screen when the HUD isn't drawn.
+
 ## 1.1.0 — screen-part spotlights; rich text shared through VectorLib
 
 - **Point at screen parts.** A Dialog line's new **highlight** field spotlights a named part of the open

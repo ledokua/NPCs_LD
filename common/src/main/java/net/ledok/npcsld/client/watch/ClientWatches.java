@@ -55,7 +55,7 @@ public final class ClientWatches {
         sent = false;
     }
 
-    /** Called every frame from the HUD hook (which runs with screens open too). */
+    /** Called every client tick (screens open or not; see {@code NpcsLdClient.clientTick}). */
     public static void tick() {
         DialogPayloads.WatchCondition watch = current;
         Condition c = condition;

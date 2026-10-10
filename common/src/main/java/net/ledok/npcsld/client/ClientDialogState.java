@@ -335,6 +335,34 @@ public final class ClientDialogState {
     }
 
     /** Advance a self-continuing line once its text has been readable for the time the author set. */
+    /**
+     * Whether left clicks on an open screen belong to the dialog right now: a shown pinned line that continues by
+     * itself (has auto-continue and nothing left to pick). Lines that hand off to a Wait For never take clicks — the
+     * player needs them for the task. Not while the player tucked the line away or stepped into the pause menu, and
+     * never in the world (only screens call this): pinned lines also run free-walk quests.
+     */
+    public static boolean takesClicks() {
+        DialogPayloads.Update u = current;
+        return pinned && u != null && presentation != null && overlay != null && !hiddenByPlayer && !inPauseChain
+                && !autoContinued && u.view().autoContinueTicks() > 0 && u.view().canContinue();
+    }
+
+    /**
+     * A left click on a line that continues by itself: the first finishes the typing, the next moves on — like the
+     * timer running out, only sooner. Returns whether the click was used (so the screen doesn't get it).
+     */
+    public static boolean clickToContinue() {
+        if (!takesClicks()) return false;
+        DialogPresentation p = presentation;
+        if (!p.fullyRevealed()) {
+            p.revealAll();
+            return true;
+        }
+        autoContinued = true;
+        choose(DialogPayloads.Choose.CONTINUE);
+        return true;
+    }
+
     static void tickAutoContinue() {
         DialogPayloads.Update u = current;
         DialogPresentation p = presentation;

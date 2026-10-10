@@ -360,7 +360,7 @@ The per-node `"presentation"` maps to the client's `DialogStyle.PlacementMode`:
 | `"screen"` | fixed HUD panel, captures input (blocking) |
 | `"world_anchored"` | panel follows the NPC on screen, blocking; downgraded to `screen` when there is no NPC |
 | `"in_world"` | billboard above the NPC, player keeps walking, answered by clicking the bubble |
-| `"pinned"` | HUD overlay, never captures input; advance only via `auto_continue` or a `wait_for` |
+| `"pinned"` | HUD overlay, draws over screens; advance via `auto_continue` or a `wait_for`. With `auto_continue > 0` and a screen open, a left click (consumed, never in the world) first finishes the typing, then continues |
 
 It overrides only `placement.mode` of the resolved style. Resolution order: node `style` → NPC default style → `DialogStyle.DEFAULT_ID` → built-in fallback. Style files are client resources (`assets/<ns>/npc_styles/<name>.json`), with top-level keys `panel` (required), `name`, `text`, `options`, `animation`, `decorations`, `placement`, `bubble`, `progress`.
 
