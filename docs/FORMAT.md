@@ -442,6 +442,7 @@ Every key string is quoted exactly as the codec declares it.
 ## 3. Compat (registered only when the mod is present)
 
 - **BusyLib** `busylib:busy` — `{"busy": true, "reason": "duels_ld:duel"}`.
+- **Combat Roll** — condition `combat_roll:roll` (**counting, wait-for-only**, `amount`) — rolls the player really makes (Combat Roll's server roll event), counted from when the wait starts; a key press that doesn't roll (cooldown, mid-air) never counts.
 - **Dungeon Difficulty** — no types; enables `give_item.power_level`.
 - **FTB Quests** — conditions `ftbquests:quest` / `task` (`{"quest"|"task": "<hex>", "state": "completed"|"started"|"available"}`), `reward_claimed` (`{"scope": "reward"|"quest", "code": "<hex>"}`); actions `complete` / `reset` (`{"target": "quest"|"task"|"chapter", "code"}` — `chapter` completes/resets every quest in it), `claim_reward` (`{"code"}`), `open_book` (`{"quest": ""}`). Also FTB task type `npcs_ld:talk_to_npc`.
 - **Open Parties & Claims** — conditions `openpartiesandclaims:in_claim` (`whose`: `any`, `own`, `party`, `ally`, `server`, `wilderness`), `claim_count` (**counting**, `amount`, `forceload`), `chunks_claimed` (**counting, wait-for-only**, `amount`); actions `bonus_claims` (`claims`, `forceloads` deltas), `unclaim_all` (`dimension`, `""` = all).
@@ -453,7 +454,7 @@ Every key string is quoted exactly as the codec declares it.
 
 ## 4. Summary
 
-**Counting (progress-capable):** `npcs_ld:block_broken`, `entity_killed`, `item_used`, `damage_dealt`*, `openpartiesandclaims:claim_count`, `chunks_claimed`*, `spell_engine:spell_count`, `cast_spell`*, `bind_spell`*, `waystones:activated_count`, `teleported`*, `economy_ld:bought`*.
+**Counting (progress-capable):** `npcs_ld:block_broken`, `entity_killed`, `item_used`, `damage_dealt`*, `openpartiesandclaims:claim_count`, `chunks_claimed`*, `spell_engine:spell_count`, `cast_spell`*, `bind_spell`*, `combat_roll:roll`*, `waystones:activated_count`, `teleported`*, `economy_ld:bought`*.
 **Wait-For-only** (`*` above, plus `npcs_ld:talked_again`).
 **Client-reported:** `npcs_ld:key`, `npcs_ld:screen_open`, `npcs_ld:part_shown`.
 

@@ -39,6 +39,8 @@ dependencies {
     modCompileOnly("dev.architectury:architectury-fabric:13.0.8") { transitive = false }
     modCompileOnly("net.puffish:skillsmod:0.18.3+1.21") { transitive = false }
     modCompileOnly("maven.modrinth:spell-engine:1.10.7+1.21.1-fabric") { transitive = false }
+    // Combat Roll's API (ServerSideRollEvents) is the same on both loaders; the Fabric jar from the pack.
+    modCompileOnly files(rootProject.file("libs/combat_roll-fabric-2.0.6+1.21.1.jar"))
     modCompileOnly("net.blay09.mods:waystones-fabric:21.1.42+1.21.1") { transitive = false }
     modCompileOnly("net.blay09.mods:balm-fabric:21.0.65+1.21.1") { transitive = false }
     modCompileOnly("maven.modrinth:dungeon-difficulty:3.8.0+1.21.1-fabric") { transitive = false }

@@ -77,6 +77,7 @@ modrinth {
     gameVersions = [rootProject.minecraft_version]
     loaders = ["neoforge"]
     dependencies {
+        optional.project "combat-roll"
         optional.project "ftb-quests"
         optional.project "pufferfishs-skills"
         optional.project "spell-engine"

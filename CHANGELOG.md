@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- **Combat Roll compat.** A new Wait For condition, **rolls made** (`combat_roll:roll`, `amount`), waits until the
+  player really rolls N times — counted from when the wait starts, from Combat Roll's own server event, so a press
+  on cooldown or in mid-air doesn't count. It registers only when Combat Roll is installed (Fabric or NeoForge).
+
 ## 1.1.1
 
 - **Click through pinned lines on screens.** While a screen is open (the Hub, a quest book), a pinned line that

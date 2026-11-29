@@ -44,6 +44,8 @@ public final class NpcsLd {
             new net.ledok.npcsld.compat.ftbquests.FtbQuestsCompat().register();
         if (platform.isModLoaded("spell_engine"))
             new net.ledok.npcsld.compat.spellengine.SpellEngineCompat().register();
+        if (platform.isModLoaded("combat_roll"))
+            new net.ledok.npcsld.compat.combatroll.CombatRollCompat().register();
         if (platform.isModLoaded("waystones"))
             new net.ledok.npcsld.compat.waystones.WaystonesCompat().register();
         if (platform.isModLoaded("dungeon_difficulty"))

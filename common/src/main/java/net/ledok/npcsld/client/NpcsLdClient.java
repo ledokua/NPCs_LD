@@ -90,6 +90,8 @@ public final class NpcsLdClient {
             new net.ledok.npcsld.compat.ftbquests.FtbQuestsClient().registerClient();
         if (platform.isModLoaded("spell_engine"))
             new net.ledok.npcsld.compat.spellengine.SpellEngineClient().registerClient();
+        if (platform.isModLoaded("combat_roll"))
+            new net.ledok.npcsld.compat.combatroll.CombatRollClient().registerClient();
         if (platform.isModLoaded("waystones"))
             new net.ledok.npcsld.compat.waystones.WaystonesClient().registerClient();
         if (platform.isModLoaded("openpartiesandclaims"))
