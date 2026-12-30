@@ -3,6 +3,7 @@ package net.ledok.npcsld.quest;
 import net.ledok.npcsld.dialog.DialogGraph;
 import net.ledok.npcsld.dialog.PortDef;
 import net.ledok.npcsld.dialog.action.Action;
+import net.ledok.npcsld.dialog.condition.Condition;
 import net.ledok.npcsld.dialog.node.ActionNode;
 import net.ledok.npcsld.dialog.node.BubbleNode;
 import net.ledok.npcsld.dialog.node.DialogNode;
@@ -206,6 +207,13 @@ public final class QuestIndex {
         return new Rewards(List.copyOf(items), List.copyOf(notes));
     }
 
+    /** The conditions the answer to a question about a quest depends on, whichever dialogs they stand in. */
+    private List<Condition> behind(QuestChecks.Question ask) {
+        Quest q = quests.get(ask.quest());
+        if (q == null) return List.of();
+        return ask.ready() ? q.steps.values().stream().flatMap(s -> QuestChecks.conditions(s.stage()).stream()).toList() : q.rules().requires();
+    }
+
     private void check() {
         for (Quest q : quests.values()) {
             if (q.start == null) problems.add(q.id + ": nothing starts it; add a quest_start node");
@@ -213,8 +221,10 @@ public final class QuestIndex {
             for (String other : q.rules().after()) if (!quests.containsKey(other)) problems.add(q.id + ": comes after an unknown quest '" + other + "'");
             for (String other : q.rules().closes()) if (!quests.containsKey(other)) problems.add(q.id + ": closes an unknown quest '" + other + "'");
             if (comesAfter(q.id, q.id)) problems.add(q.id + ": comes after itself in the end, so nobody can ever take it");
-            List<String> circle = QuestChecks.circle(q.id, id -> quests.containsKey(id) ? quests.get(id).start : null);
-            if (!circle.isEmpty()) problems.add(q.id + ": " + QuestChecks.waitsForItself(circle));
+            for (boolean ready : new boolean[] { false, true }) {
+                List<QuestChecks.Question> circle = QuestChecks.circle(new QuestChecks.Question(q.id, ready), this::behind);
+                if (!circle.isEmpty()) problems.add(q.id + ": " + QuestChecks.waitsForItself(circle));
+            }
             Set<String> outcomes = new HashSet<>();
             for (End e : q.ends) if (!outcomes.add(e.node().outcome())) problems.add(q.id + ": two endings are called '" + e.node().outcome() + "'");
         }

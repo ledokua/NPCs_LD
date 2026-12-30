@@ -86,6 +86,8 @@ public final class QuestEngine {
         return PlayerQuests.get(player.server).of(player.getUUID(), quest);
     }
 
+    /** The quests whose objectives are being counted just now. */
+    private static final Set<String> COUNTING = new HashSet<>();
     /** The quests whose {@code requires} are being asked just now. */
     private static final Set<String> ASKING = new HashSet<>();
 
@@ -143,6 +145,7 @@ public final class QuestEngine {
             case ACTIVE -> active(player, c.quest());
             case READY -> {
                 if (q == null || !active(player, c.quest())) yield false;
+                if (COUNTING.contains(q.id())) yield false; // one of its own objectives waits for this, maybe by way of other quests: the checks name it
                 sync(player, q, 0); // what was picked up a moment ago counts in this very conversation
                 yield ready(player, q);
             }
@@ -238,7 +241,7 @@ public final class QuestEngine {
             if (step == null || p == null || step.number() < from || !fulfilled(p, step)) return Finish.NOT_READY;
         }
         if (node.ending().takeItems() && step != null && p != null) {
-            for (int i : step.stage().paid(p.met)) {
+            for (int i : step.stage().paid(p.met, p.counts)) {
                 QuestObjective o = step.stage().objectives().get(i);
                 if (!o.handIn() && o.condition() instanceof ItemCondition c) QuestItems.take(player, c, c.count());
             }
@@ -318,7 +321,7 @@ public final class QuestEngine {
 
     private static int give(ServerPlayer player, Step step, Progress p) {
         QuestStage stage = step.stage();
-        int only = stage.mode() == QuestStage.Mode.ANY ? whichToGive(player, stage, p) : -1;
+        int only = stage.mode() == QuestStage.Mode.ANY ? stage.whichToGive(p.met, p.counts, c -> QuestItems.count(player, c)) : -1;
         int given = 0;
         for (int i = 0; i < p.counts.length; i++) {
             QuestObjective o = stage.objectives().get(i);
@@ -330,30 +333,6 @@ public final class QuestEngine {
         }
         if (given > 0) PlayerQuests.get(player.server).setDirty();
         return given;
-    }
-
-    /**
-     * Of a step's objectives of which one is enough, the {@code hand_in} one the player's things go to: one they can finish
-     * now, else the one furthest along. -1 when nothing needs to be given any more.
-     */
-    private static int whichToGive(ServerPlayer player, QuestStage stage, Progress p) {
-        int best = -1;
-        double most = 0;
-        for (int i = 0; i < p.counts.length; i++) {
-            QuestObjective o = stage.objectives().get(i);
-            if (o.optional()) continue;
-            if (!o.handIn() || !(o.condition() instanceof ItemCondition c)) {
-                if (p.met[i]) return -1;
-                continue;
-            }
-            if (p.counts[i] >= c.count()) return -1;
-            double share = Math.min(1, (p.counts[i] + QuestItems.count(player, c)) / (double) c.count());
-            if (share > most) {
-                most = share;
-                best = i;
-            }
-        }
-        return best;
     }
 
     // ---------------------------------------------------------------- objectives
@@ -486,6 +465,15 @@ public final class QuestEngine {
     }
 
     private static boolean count(ServerPlayer player, Quest quest, Step step, Progress p, int ticks) {
+        if (!COUNTING.add(quest.id())) return false;
+        try {
+            return countAll(player, quest, step, p, ticks);
+        } finally {
+            COUNTING.remove(quest.id());
+        }
+    }
+
+    private static boolean countAll(ServerPlayer player, Quest quest, Step step, Progress p, int ticks) {
         DialogContext ctx = context(player, quest, p.giver);
         boolean changed = false;
         for (int i = 0; i < p.counts.length; i++) {

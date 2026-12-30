@@ -402,7 +402,7 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - more than one edge on a single output or single input
 - an action needs a permission level above what can be granted
 - a wait_for with more than one client-reported condition (key / screen)
-- a bad `quest` id; a `quest_step` with step 1; an objective whose condition only works in a conversation; a target that names nothing, or several things; `requires` that asks whether the quest itself can be taken, straight or round through others; steps with nothing to do whose `advanced` leads round in a circle
+- a bad `quest` id; a `quest_step` with step 1; an objective whose condition only works in a conversation; a target that names nothing, or several things; `requires` or an objective that asks whether the quest itself can be taken or handed in, straight or round through others (asked in such a circle, the answer is always no); steps with nothing to do whose `advanced` leads round in a circle
 
 **WARNING** (never blocks):
 
@@ -421,7 +421,7 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - node unreachable via flow edges from any entry / passive_entry (root) or flow input pin (group). Exempt: notes, nodes whose outgoing edges carry booleans, bool pins.
 - text Markdown ([Text formatting](#text-formatting-markdown)): a color or size span never closed; a `{/}` closing nothing; a malformed `{#…}` color or `{size:…}`; a size outside 0.5–4; a heading, subtext or `{size:}` in option text, `speaker`, `progress_label` or `message.text` (drawn at normal size). Unclosed `*`/`**` markers are not reported (a literal star is normal text).
 
-`/npcs_ld quests check` and the editor's quest overview look at all dialogs together: quests nothing starts or ends, a step described twice, quests of different dialogs that ask each other in `requires` whether they can be taken, a reputation asked for without a name where no NPC who gives the quest has one, a `quests.json` that can't be read, and names (quests, steps, endings, reputations, levels, dialogs) that do not exist.
+`/npcs_ld quests check` and the editor's quest overview look at all dialogs together: quests nothing starts or ends, a step described twice, quests of different dialogs that ask each other in a circle whether they can be taken or handed in, a reputation asked for without a name where no NPC who gives the quest has one, a `quests.json` that can't be read, and names (quests, steps, endings, reputations, levels, dialogs) that do not exist.
 
 Not checked anywhere: unknown `style` ids (client warning at display time only).
 
@@ -686,7 +686,7 @@ The quest nodes are in Part 1 §5, the conditions and actions in Part 2. A worke
 - `condition` (required) — any condition that makes sense outside a conversation (not `talking`, `talked_again`, `npc_distance`, `key`, `screen_open`, `part_shown`). Counting ones show their count, from the moment the step begins (`item` counts what the player has).
 - `text` — left out, it is made up from the condition ("Bring: 8 × Iron Ingot") in the player's language.
 - `id` — for `quest` conditions to ask after it. `optional` — not waited for. `hidden` — not listed until done.
-- `hand_in` — for `item`: given away bit by bit, with `quest_deliver` or at the end, and what was given stays given. In a step with `advanced` wired only what was given counts; in the last one, what the player carries does too. In a step of `mode` `"any"`, `quest_deliver` hands over for one objective: one the player can finish now, else the one furthest along.
+- `hand_in` — for `item`: given away bit by bit, with `quest_deliver` or at the end, and what was given stays given. In a step with `advanced` wired only what was given counts; in the last one, what the player carries does too. In a step of `mode` `"any"`, `quest_deliver` hands over for one objective: one the player can finish now, else the one furthest along; nothing when another is done already and none can be finished.
 - Once done, an objective stays done, except `item` without `hand_in` and `flag`.
 
 ## 2. Target

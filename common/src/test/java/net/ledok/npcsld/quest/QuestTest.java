@@ -75,9 +75,29 @@ class QuestTest {
         var bread = QuestObjective.of(new net.ledok.npcsld.dialog.condition.ItemCondition(BuiltInRegistries.ITEM.wrapAsHolder(Items.BREAD), 1));
         var deed = QuestObjective.of(new net.ledok.npcsld.dialog.condition.EventCondition("x", 1));
         QuestStage any = QuestStage.EMPTY.withObjectives(List.of(bread, bread, deed)).withMode(QuestStage.Mode.ANY);
-        assertEquals(List.of(0), any.paid(new boolean[] { true, true, false }));
-        assertEquals(List.of(2), any.paid(new boolean[] { true, true, true }), "what costs nothing goes first");
-        assertEquals(List.of(0, 1), any.withMode(QuestStage.Mode.ALL).paid(new boolean[] { true, true, false }));
+        long[] none = new long[3];
+        assertEquals(List.of(0), any.paid(new boolean[] { true, true, false }, none));
+        assertEquals(List.of(2), any.paid(new boolean[] { true, true, true }, none), "what costs nothing goes first");
+        assertEquals(List.of(0, 1), any.withMode(QuestStage.Mode.ALL).paid(new boolean[] { true, true, false }, none));
+    }
+
+    /** "Hand over 8 of these, or carry 2 of those": whoever has both still pays with one of them. */
+    @Test
+    void oneOfAnyIsPaidEvenWhenAnotherIsAlreadyDone() {
+        var item = BuiltInRegistries.ITEM.wrapAsHolder(Items.BREAD);
+        var given = QuestObjective.of(new net.ledok.npcsld.dialog.condition.ItemCondition(item, 8)).withHandIn(true);
+        var shown = QuestObjective.of(new net.ledok.npcsld.dialog.condition.ItemCondition(item, 2));
+        var deed = QuestObjective.of(new net.ledok.npcsld.dialog.condition.EventCondition("x", 1));
+        QuestStage any = QuestStage.EMPTY.withObjectives(List.of(given, shown, deed)).withMode(QuestStage.Mode.ANY);
+        boolean[] both = { true, true, false }, second = { false, true, false }, all = { true, true, true };
+        assertEquals(0, any.whichToGive(both, new long[3], c -> 8), "enough of it: that is what is given");
+        assertEquals(List.of(0), any.paid(both, new long[] { 8, 2, 0 }), "and it was all there is to pay");
+        assertEquals(-1, any.whichToGive(second, new long[3], c -> 3), "too little of it: nothing is given for nothing");
+        assertEquals(List.of(1), any.paid(second, new long[] { 0, 2, 0 }), "and the other one is paid");
+        assertEquals(0, any.whichToGive(second, new long[] { 5, 2, 0 }, c -> 3), "what is missing can be given now");
+        assertEquals(-1, any.whichToGive(all, new long[3], c -> 8), "a deed costs nothing");
+        assertEquals(List.of(2), any.paid(all, new long[] { 0, 2, 1 }));
+        assertEquals(List.of(0, 1), any.withMode(QuestStage.Mode.ALL).paid(both, new long[] { 8, 2, 0 }));
     }
 
     private static String start(String quest, String asks, String state) {
@@ -93,6 +113,24 @@ class QuestTest {
         assertTrue(problems(graph(start("q", "r", "completed") + "," + start("r", "q", "available"), ""), GraphValidator.Severity.ERROR).stream().noneMatch(p -> p.contains(circle)));
         QuestIndex across = QuestIndex.build(Map.of(A, graph(start("q", "r", "available"), ""), B, graph(start("r", "q", "available"), "")));
         assertTrue(across.problems().stream().anyMatch(p -> p.contains(circle)), across.problems()::toString);
+    }
+
+    private static String asks(String quest, String id, int step, String other, String state) {
+        return "{\"type\":\"npcs_ld:quest_st" + (step == 1 ? "art\",\"title\":\"Q\"" : "ep\",\"step\":" + step) + ",\"id\":\"" + id + "\",\"quest\":\"" + quest
+                + "\",\"objectives\":[{\"condition\":{\"type\":\"npcs_ld:quest\",\"quest\":\"" + other + "\",\"state\":\"" + state + "\"}}]}";
+    }
+
+    @Test
+    void objectivesThatWaitForEachOtherAreNamed() {
+        String circle = "so there is no answer";
+        java.util.function.Function<String, Boolean> named = nodes -> problems(graph(nodes, ""), GraphValidator.Severity.ERROR).stream().anyMatch(p -> p.contains(circle));
+        assertTrue(named.apply(asks("q", "a", 1, "q", "ready")), "itself");
+        assertTrue(named.apply(asks("q", "a", 1, "r", "ready") + "," + asks("r", "b", 1, "q", "ready")), "each other");
+        assertTrue(named.apply(asks("q", "a", 1, "r", "completed") + "," + asks("q", "c", 2, "r", "ready") + "," + asks("r", "b", 1, "q", "ready")), "from a later step");
+        assertTrue(named.apply(asks("q", "a", 1, "r", "available") + "," + start("r", "q", "ready")), "by way of 'requires'");
+        assertFalse(named.apply(asks("q", "a", 1, "r", "ready") + "," + asks("r", "b", 1, "q", "active")), "no circle");
+        QuestIndex across = QuestIndex.build(Map.of(A, graph(asks("q", "a", 1, "r", "ready"), ""), B, graph(asks("r", "b", 1, "q", "ready"), "")));
+        assertEquals(2, across.problems().stream().filter(p -> p.contains(circle)).count(), across.problems()::toString);
     }
 
     @Test

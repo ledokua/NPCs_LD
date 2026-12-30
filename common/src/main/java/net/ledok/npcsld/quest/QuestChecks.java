@@ -62,7 +62,7 @@ public final class QuestChecks {
             case QuestStartNode s -> {
                 if (s.about().title().getString().isBlank()) out.accept(Severity.WARNING, "the quest has no title — the journal will show its id");
                 s.rules().requires().forEach(c -> outside(c, "'requires'", out));
-                List<String> circle = circle(s.quest(), quest -> quest.equals(s.quest()) ? s : start(g, quest));
+                List<Question> circle = circle(new Question(s.quest(), false), ask -> !ask.ready() && ask.quest().equals(s.quest()) ? s.rules().requires() : behind(g, ask));
                 if (!circle.isEmpty()) out.accept(Severity.ERROR, waitsForItself(circle));
                 stage(g, n, s.stage(), out);
                 if (g.outgoing(n.id(), QuestStartNode.FAILED_PORT).isEmpty() && s.rules().timeLimit() > 0 && s.rules().retryAfter() < 0) {
@@ -120,6 +120,10 @@ public final class QuestChecks {
         }
         if (n instanceof QuestNode q && idle(stage) && comesBack(g, q)) {
             out.accept(Severity.ERROR, "'advanced' leads back to this step past others with nothing to do — the quest would go round for ever; give one of them an objective");
+        }
+        if (n instanceof QuestNode q) {
+            List<Question> circle = circle(new Question(q.quest(), true), ask -> ask.ready() && ask.quest().equals(q.quest()) ? conditions(stage) : behind(g, ask));
+            if (!circle.isEmpty()) out.accept(Severity.ERROR, waitsForItself(circle));
         }
         Set<String> ids = new LinkedHashSet<>();
         for (int i = 0; i < stage.objectives().size(); i++) {
@@ -191,35 +195,60 @@ public final class QuestChecks {
 
     private static int number(QuestNode n) { return n instanceof QuestStepNode s ? s.step() : QuestNode.FIRST_STEP; }
 
-    private static QuestStartNode start(DialogGraph g, String quest) {
-        for (GraphNode n : g.nodes().values()) if (n instanceof QuestStartNode s && s.quest().equals(quest)) return s;
-        return null;
+    /** What one quest asks of another: whether it can be taken, or whether it can be handed in. */
+    record Question(String quest, boolean ready) {
+        static Optional<Question> of(Condition c) {
+            if (!(c instanceof QuestCondition q)) return Optional.empty();
+            return switch (q.state()) {
+                case AVAILABLE, LOCKED -> Optional.of(new Question(q.quest(), false));
+                case READY -> Optional.of(new Question(q.quest(), true));
+                default -> Optional.empty();
+            };
+        }
+    }
+
+    static List<Condition> conditions(QuestStage stage) { return stage.objectives().stream().map(QuestObjective::condition).toList(); }
+
+    /** The conditions the answer depends on, as far as this dialog tells: {@code requires}, or the objectives of every step. */
+    private static List<Condition> behind(DialogGraph g, Question ask) {
+        List<Condition> out = new ArrayList<>();
+        for (GraphNode n : g.nodes().values()) {
+            if (!(n instanceof QuestNode q) || !q.quest().equals(ask.quest())) continue;
+            if (n instanceof QuestStartNode s) out.addAll(ask.ready() ? conditions(s.stage()) : s.rules().requires());
+            else if (n instanceof QuestStepNode s && ask.ready()) out.addAll(conditions(s.stage()));
+        }
+        return out;
     }
 
     /**
-     * The quests that ask one another in {@code requires} whether they can be taken, from this one round to itself; empty
+     * The questions that lead one to the next, through {@code requires} and objectives, from this one round to itself; empty
      * when they don't.
+     *
+     * @param behind the conditions the answer to a question depends on
      */
-    static List<String> circle(String quest, Function<String, QuestStartNode> starts) {
-        List<String> way = new ArrayList<>();
-        return asks(quest, quest, starts, way, new HashSet<>()) ? way : List.of();
+    static List<Question> circle(Question first, Function<Question, List<Condition>> behind) {
+        List<Question> way = new ArrayList<>();
+        return asks(first, first, behind, way, new HashSet<>()) ? way : List.of();
     }
 
-    private static boolean asks(String quest, String sought, Function<String, QuestStartNode> starts, List<String> way, Set<String> seen) {
-        QuestStartNode s = starts.apply(quest);
-        if (s == null || !seen.add(quest)) return false;
-        way.add(quest);
-        for (Condition c : s.rules().requires()) {
-            if (!(c instanceof QuestCondition q) || q.state() != QuestCondition.State.AVAILABLE && q.state() != QuestCondition.State.LOCKED) continue;
-            if (q.quest().equals(sought) || asks(q.quest(), sought, starts, way, seen)) return true;
+    private static boolean asks(Question at, Question sought, Function<Question, List<Condition>> behind, List<Question> way, Set<Question> seen) {
+        if (!seen.add(at)) return false;
+        way.add(at);
+        for (Condition c : behind.apply(at)) {
+            Question next = Question.of(c).orElse(null);
+            if (next != null && (next.equals(sought) || asks(next, sought, behind, way, seen))) return true;
         }
         way.remove(way.size() - 1);
         return false;
     }
 
-    static String waitsForItself(List<String> circle) {
-        return "'requires' asks " + (circle.size() == 1 ? "the quest itself" : "round in a circle (" + String.join(" → ", circle) + " → " + circle.get(0) + ")")
-                + " whether it can be taken, so there is no answer";
+    static String waitsForItself(List<Question> circle) {
+        Question first = circle.get(0);
+        boolean mixed = circle.stream().anyMatch(q -> q.ready() != first.ready());
+        String names = circle.stream().map(Question::quest).collect(java.util.stream.Collectors.joining(" → "));
+        return (first.ready() ? "an objective" : "'requires'") + " asks "
+                + (circle.size() == 1 ? "the quest itself" : "round in a circle (" + names + " → " + first.quest() + ")")
+                + " whether it can be " + (mixed ? "taken or handed in" : first.ready() ? "handed in" : "taken") + ", so there is no answer";
     }
 
     private static void outside(Condition c, String where, BiConsumer<Severity, String> out) {
