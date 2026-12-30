@@ -123,6 +123,7 @@ public final class DialogSessions {
                 ServerPlayer player = server.getPlayerList().getPlayer(uuid);
                 if (player != null && !player.isAlive()) continue; // after the respawn
                 PENDING_RESUME.remove(uuid);
+                if (player != null) afterRespawn(player);
                 // A player who left keeps the record for their next join; one already talking again
                 // keeps it for when that conversation ends. resumeParked no-ops on an empty stack.
                 if (player != null && !SESSIONS.containsKey(uuid)) resumeParked(player);
@@ -150,8 +151,10 @@ public final class DialogSessions {
     public static void onJoin(ServerPlayer player) {
         ParkedSessionsData store = ParkedSessionsData.get(player.serverLevel().getServer());
         if (store.peek(player.getUUID()) == null) return;
-        if (player.isAlive()) resumeParked(player);
-        else PENDING_RESUME.add(player.getUUID()); // left on the death screen, and back on it
+        if (player.isAlive()) {
+            afterRespawn(player);
+            if (!SESSIONS.containsKey(player.getUUID())) resumeParked(player);
+        } else PENDING_RESUME.add(player.getUUID()); // left on the death screen, and back on it
     }
 
     /** Pushes {@code s}'s parked record if it is sitting in a wait; anything else is not worth keeping. */
@@ -204,6 +207,21 @@ public final class DialogSessions {
             return true;
         }
         return false;
+    }
+
+    /** What quests kept for a dead player, done as for a living one: at once, whatever conversation is open; only what there is to say waits. */
+    private static void afterRespawn(ServerPlayer player) {
+        for (ParkedSessionsData.Parked p : ParkedSessionsData.get(player.server).takeUnbegun(player.getUUID())) {
+            String errand = p.errand().orElse(""), port = p.port().orElse("");
+            if (errand.isEmpty() || !stillDue(player, errand)) continue;
+            var ref = new net.ledok.npcsld.quest.QuestIndex.Ref(p.graph(), p.groupPath(), p.lineNode().orElse(""));
+            if (DialogSession.has(ref)) {
+                background(player, p.npc().orElse(null), ref, port, errand);
+            } else {
+                net.ledok.npcsld.NpcsLd.LOGGER.info("Dropping what {} had to follow in {} for {}: the dialog moved on", errand, p.graph(), player.getGameProfile().getName());
+                net.ledok.npcsld.quest.QuestEngine.walkLost(player, errand);
+            }
+        }
     }
 
     /** A quest's own walk goes on only while the quest is where the walk left it. */

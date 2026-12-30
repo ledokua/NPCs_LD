@@ -296,7 +296,7 @@ public final class QuestTrackerHud {
             }
         }
         JournalEntry.Place place = e.target().or(() -> ready ? e.giverAt() : java.util.Optional.empty()).orElse(null);
-        if (place != null || ready) y = way(g, font, e, place, ready, y);
+        if (place != null || ready && !e.giver().getString().isEmpty()) y = way(g, font, e, place, ready, y);
         return y;
     }
 

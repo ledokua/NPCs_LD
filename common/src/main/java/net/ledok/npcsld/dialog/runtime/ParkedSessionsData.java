@@ -152,6 +152,18 @@ public final class ParkedSessionsData extends SavedData {
         setDirty();
     }
 
+    /** Remove-and-return, oldest first, what quests had to put away because the player was dead. */
+    public List<Parked> takeUnbegun(UUID player) {
+        List<Parked> stack = parked.get(player);
+        if (stack == null) return List.of();
+        List<Parked> out = stack.stream().filter(p -> p.port().isPresent()).toList();
+        if (out.isEmpty()) return out;
+        stack.removeAll(out);
+        if (stack.isEmpty()) parked.remove(player);
+        setDirty();
+        return out;
+    }
+
     /** Remove-and-return the top record: consumed by the restore attempt whether or not it succeeds. */
     public @Nullable Parked pop(UUID player) {
         List<Parked> stack = parked.get(player);

@@ -253,7 +253,10 @@ public final class EditorModel {
         return paste(x - cx / clipNodes.size(), y - cy / clipNodes.size());
     }
 
-    /** Put a whole piece of dialog in, centred on a world point; at the root its entries start conversations here too. */
+    /**
+     * Put a whole piece of dialog in, centred on a world point; at the root its entries start conversations here too, and
+     * the line of an NPC with nothing to say goes, or it would be said in place of the piece's own.
+     */
     public List<String> insert(DialogGraph piece, float x, float y) {
         List<GraphNode> heldNodes = clipNodes;
         List<Edge> heldEdges = clipEdges;
@@ -267,6 +270,7 @@ public final class EditorModel {
                     int i = new ArrayList<>(piece.nodes().keySet()).indexOf(entry.target());
                     if (i >= 0 && i < created.size()) g = g.withEntry(created.get(i));
                 }
+                if (!piece.entries().isEmpty()) g = PlaceholderLine.dropFrom(g);
                 edit(g);
             }
             return created;

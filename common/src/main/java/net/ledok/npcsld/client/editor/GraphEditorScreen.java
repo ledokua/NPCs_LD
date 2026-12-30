@@ -48,6 +48,7 @@ public final class GraphEditorScreen extends CanvasScreen {
         } catch (Exception e) {
             graph = DialogGraph.builder().build();
         }
+        PlaceholderLine.opened(payload.dialogId(), graph);
         Minecraft.getInstance().setScreen(new GraphEditorScreen(new EditorModel(payload.dialogId(), graph), payload.npcEntityId()));
         if (current != null) { current.savedId = payload.dialogId(); current.savedVersion = payload.version(); }
     }

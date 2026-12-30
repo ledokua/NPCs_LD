@@ -130,7 +130,7 @@ public final class QuestFeed {
             Component text = end == null ? Component.empty() : end.node().ending().text();
             b.description(say(player, text.getString().isBlank() ? words(q, q.lastStep()) : text));
             if (end != null) {
-                b.giver(recipientName(player, q, end), null);
+                recipientName(player, q, end).ifPresent(n -> b.giver(n, null));
                 end.rewards().items().forEach(b::reward);
                 end.rewards().notes().forEach(b::note);
             }
@@ -197,7 +197,7 @@ public final class QuestFeed {
                 return;
             }
         }
-        if (p.giver != null) b.giver(name(player, p.giver), QuestPlaces.npc(player.server, p.giver));
+        if (p.giver != null && Placements.get(player.server).of(p.giver) != null) b.giver(name(player, p.giver), QuestPlaces.npc(player.server, p.giver));
         b.target(place.orElse(null));
         // A quest with one way out shows its reward all along.
         if (q.ends().size() == 1 && q.ends().get(0).node().ending().listed()) {
@@ -226,8 +226,10 @@ public final class QuestFeed {
         List<UUID> npcs = new ArrayList<>();
         MutableComponent names = Component.empty();
         for (int i = 0; i < all.size(); i++) {
-            if (i > 0) names.append(" / ");
-            names.append(all.get(i).name());
+            if (!all.get(i).name().equals(NOBODY)) {
+                if (!names.getSiblings().isEmpty()) names.append(" / ");
+                names.append(all.get(i).name());
+            }
             all.get(i).at().flatMap(JournalEntry.Place::npc).ifPresent(npcs::add);
         }
         JournalEntry.Place where = QuestPlaces.nearest(player, npcs).map(n -> QuestPlaces.npc(player.server, n))
@@ -248,15 +250,18 @@ public final class QuestFeed {
             Optional<JournalEntry.Place> at = e.node().ending().recipient().map(t -> QuestPlaces.place(player, t))
                     .orElseGet(() -> QuestPlaces.nearest(player, QuestPlaces.speakers(player.server, e.ref().graph()))
                             .map(n -> QuestPlaces.npc(player.server, n)));
-            out.add(new JournalEntry.Recipient(recipientName(player, q, e), at, effects(player, q, e), e.rewards().items(), e.rewards().notes()));
+            out.add(new JournalEntry.Recipient(recipientName(player, q, e).orElse(NOBODY), at, effects(player, q, e), e.rewards().items(), e.rewards().notes()));
         }
         return out;
     }
 
-    private static Component recipientName(ServerPlayer player, Quest q, End e) {
+    /** Stands for the name of a recipient that is no NPC the server knows. */
+    private static final Component NOBODY = Component.literal("…");
+
+    private static Optional<Component> recipientName(ServerPlayer player, Quest q, End e) {
         Optional<UUID> npc = e.node().ending().recipient().map(t -> QuestPlaces.nearest(player, QuestPlaces.npcs(player.server, t)))
                 .orElseGet(() -> QuestPlaces.nearest(player, QuestPlaces.speakers(player.server, e.ref().graph())));
-        return npc.map(n -> name(player, n)).orElse(Component.literal("…"));
+        return npc.map(n -> Placements.get(player.server).of(n)).map(Placements.Placement::name);
     }
 
     /** What the player may know of an ending's consequences, whoever gains first. */
@@ -291,7 +296,7 @@ public final class QuestFeed {
 
     private static Component name(ServerPlayer player, UUID npc) {
         Placements.Placement p = Placements.get(player.server).of(npc);
-        return p == null ? Component.literal("…") : p.name();
+        return p == null ? NOBODY : p.name();
     }
 
     private static Component say(ServerPlayer player, Component text) { return Placeholders.apply(text, player, null); }

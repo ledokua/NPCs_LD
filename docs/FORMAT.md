@@ -261,7 +261,7 @@ A quest is the set of nodes that name the same `quest`, in any dialogs. A player
 | `consequences` | `"none"` \| `"direction"` \| `"numbers"` | no | `"direction"`: ▲/▼ without points; what players are told of a hand-in's effect on reputations before they choose |
 
 Ports: in `in`; out `next` (the player has the quest now, from this moment or before), `advanced`, `locked` (it cannot be taken), `failed` (time ran out, a death, a quest that closes it).
-`advanced` and `failed` are followed **by the quest itself**, wherever the player is and whoever they talk to. Actions there run at once; a line shows pinned and passes by itself unless the node sets its own `presentation` or has options, and waits if the player is in another conversation. For a dead player they wait until the respawn, so nothing is given into a grave. A walk that is lost (its node was deleted, `/npcs_ld dialog end`) is begun again.
+`advanced` and `failed` are followed **by the quest itself**, wherever the player is and whoever they talk to. Actions there run at once; a line shows pinned and passes by itself unless the node sets its own `presentation` or has options, and waits if the player is in another conversation. For a dead player they wait until the respawn, so nothing is given into a grave, and then go the same way: actions at once, even with another conversation open. A walk that is lost (its node was deleted, `/npcs_ld dialog end`) is begun again.
 
 ### `npcs_ld:quest_step`
 

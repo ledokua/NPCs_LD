@@ -301,6 +301,13 @@ public final class DialogSession {
         runFrom(advance(ref.node(), port));
     }
 
+    /** Whether the dialogs still have such a node. */
+    static boolean has(net.ledok.npcsld.quest.QuestIndex.Ref ref) {
+        DialogGraph g = DialogManager.get().graph(ref.graph());
+        for (String gid : ref.path()) g = g != null && g.node(gid) instanceof GroupNode grp ? grp.graph() : null;
+        return g != null && g.node(ref.node()) != null;
+    }
+
     /** Rebuild the frame stack down to a group; false when the dialog has no such group any more. */
     private boolean enter(List<String> path) {
         DialogGraph g = DialogManager.get().graph(graphId);

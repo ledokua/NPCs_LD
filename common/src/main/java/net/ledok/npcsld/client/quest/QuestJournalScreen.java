@@ -639,14 +639,15 @@ public final class QuestJournalScreen extends CanvasScreen {
         TextNode title = TextNode.of(e.title()).scale(1.4f).maxWidth((int) width).color(JournalTheme.INK);
         g.add(title).at(0, y);
         y += title.height(font) + 4;
-        if (!e.giver().getString().isEmpty()) {
-            JournalEntry.Place place = e.target().or(e::giverAt).orElse(null);
+        boolean named = !e.giver().getString().isEmpty();
+        JournalEntry.Place place = e.status().over() ? null : e.target().or(e::giverAt).orElse(null);
+        if (named || place != null) {
             TextNode giver = TextNode.of(e.giver()).color(JournalTheme.GOLD);
             g.add(giver).at(0, y);
-            if (place != null && !e.status().over()) {
+            if (place != null) {
                 metresTo = place;
                 metres = TextNode.of(where(place)).color(JournalTheme.INK_DIM);
-                g.add(metres).at(giver.width(font) + 8, y);
+                g.add(metres).at(named ? giver.width(font) + 8 : 0, y);
             }
             y += 14;
         }
