@@ -34,6 +34,7 @@ public final class ClientJournal {
     private ClientJournal() {}
 
     public static void handle(JournalPayloads.Entries payload) {
+        server();
         List<JournalEntry> was = SOURCES.get(payload.source());
         List<JournalEntry> now = net.ledok.npcsld.quest.QuestJournal.merge(was == null ? List.of() : was, payload);
         SOURCES.put(payload.source(), now);
@@ -114,7 +115,18 @@ public final class ClientJournal {
         if (NEW.remove(id)) version++;
     }
 
+    private static @Nullable Object connection;
+
+    /** Behind a proxy a player goes over to another server without a disconnect: what the last one said is void there. */
+    static void server() {
+        Object now = Minecraft.getInstance().getConnection();
+        if (now == null || now == connection) return;
+        if (connection != null) onDisconnected();
+        connection = now;
+    }
+
     public static void onDisconnected() {
+        connection = null;
         SOURCES.clear();
         CHANGES.clear();
         NEW.clear();

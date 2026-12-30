@@ -213,6 +213,8 @@ public final class QuestIndex {
             for (String other : q.rules().after()) if (!quests.containsKey(other)) problems.add(q.id + ": comes after an unknown quest '" + other + "'");
             for (String other : q.rules().closes()) if (!quests.containsKey(other)) problems.add(q.id + ": closes an unknown quest '" + other + "'");
             if (comesAfter(q.id, q.id)) problems.add(q.id + ": comes after itself in the end, so nobody can ever take it");
+            List<String> circle = QuestChecks.circle(q.id, id -> quests.containsKey(id) ? quests.get(id).start : null);
+            if (!circle.isEmpty()) problems.add(q.id + ": " + QuestChecks.waitsForItself(circle));
             Set<String> outcomes = new HashSet<>();
             for (End e : q.ends) if (!outcomes.add(e.node().outcome())) problems.add(q.id + ": two endings are called '" + e.node().outcome() + "'");
         }

@@ -35,7 +35,7 @@ import java.util.UUID;
  */
 public final class ParkedSessionsData extends SavedData {
     private static final String NAME = PlayerFlagsData.DATA_DIR + "/parked";
-    /** Beyond this many parked conversations for one player the oldest is dropped. */
+    /** Beyond this many parked conversations for one player the oldest is dropped; a quest's own walks don't count, since the quest hangs on them. */
     private static final int MAX_PARKED = 8;
 
     /**
@@ -49,13 +49,13 @@ public final class ParkedSessionsData extends SavedData {
      * radius since, so a relog or restart does not turn a death into walking away.
      * {@code errand} is set for a quest's own walk: {@code <quest>@<the quest's flag>}, and the record is worthless once
      * the flag is another; {@code fresh} means it was put away before {@code lineNode} was ever reached, so it is walked
-     * from there instead of shown again.
+     * from there instead of shown again, or, with a {@code port}, from what that port of it leads to.
      */
     public record Parked(ResourceLocation graph, Optional<UUID> npc, Optional<ResourceLocation> style,
                          List<String> groupPath, Optional<String> waitNode, Optional<String> lineNode,
                          long remainingTicks, List<Long> progress, Vec3 anchorPos,
                          ResourceKey<Level> anchorDim, boolean respawnedAway,
-                         Optional<String> errand, boolean fresh) {
+                         Optional<String> errand, boolean fresh, Optional<String> port) {
         public static final Codec<Parked> CODEC = RecordCodecBuilder.create(i -> i.group(
                 ResourceLocation.CODEC.fieldOf("graph").forGetter(Parked::graph),
                 UUIDUtil.CODEC.optionalFieldOf("npc").forGetter(Parked::npc),
@@ -69,8 +69,16 @@ public final class ParkedSessionsData extends SavedData {
                 Level.RESOURCE_KEY_CODEC.optionalFieldOf("dimension", Level.OVERWORLD).forGetter(Parked::anchorDim),
                 Codec.BOOL.optionalFieldOf("respawned_away", false).forGetter(Parked::respawnedAway),
                 Codec.STRING.optionalFieldOf("errand").forGetter(Parked::errand),
-                Codec.BOOL.optionalFieldOf("fresh", false).forGetter(Parked::fresh)
+                Codec.BOOL.optionalFieldOf("fresh", false).forGetter(Parked::fresh),
+                Codec.STRING.optionalFieldOf("port").forGetter(Parked::port)
         ).apply(i, Parked::new));
+
+        /** Another walk of the same quest, from when the quest stood elsewhere: it will never be gone on with. */
+        private boolean outdates(Parked other) {
+            return errand.isPresent() && other.errand.isPresent() && !errand.equals(other.errand) && quest(errand.get()).equals(quest(other.errand.get()));
+        }
+
+        private static String quest(String errand) { return errand.substring(0, Math.max(0, errand.lastIndexOf('@'))); }
     }
 
     /** Oldest first; the last element is the stack top (the most recently parked conversation). */
@@ -105,7 +113,14 @@ public final class ParkedSessionsData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
         CompoundTag players = new CompoundTag();
-        parked.forEach((uuid, stack) -> {
+        // A quest's walk that is on somebody's screen this moment: were the server to stop dead, nobody would take it up again.
+        Map<UUID, List<Parked>> all = new HashMap<>(parked);
+        DialogSessions.errands().forEach((uuid, p) -> {
+            List<Parked> stack = new ArrayList<>(all.getOrDefault(uuid, List.of()));
+            stack.add(p);
+            all.put(uuid, stack);
+        });
+        all.forEach((uuid, stack) -> {
             net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
             for (Parked p : stack) Parked.CODEC.encodeStart(NbtOps.INSTANCE, p).result().ifPresent(list::add);
             if (!list.isEmpty()) players.put(uuid.toString(), list);
@@ -113,6 +128,10 @@ public final class ParkedSessionsData extends SavedData {
         tag.put("players", players);
         return tag;
     }
+
+    /** Walks under way change without a word to this; they are few and short. */
+    @Override
+    public boolean isDirty() { return super.isDirty() || DialogSessions.hasErrands(); }
 
     /** For tests: every player's stack, oldest first. */
     public Map<UUID, List<Parked>> view() { return Map.copyOf(parked); }
@@ -125,8 +144,11 @@ public final class ParkedSessionsData extends SavedData {
 
     public void push(UUID player, Parked p) {
         List<Parked> stack = parked.computeIfAbsent(player, u -> new ArrayList<>());
+        stack.removeIf(p::outdates);
         stack.add(p);
-        if (stack.size() > MAX_PARKED) stack.remove(0);
+        if (stack.stream().filter(x -> x.errand().isEmpty()).count() > MAX_PARKED) {
+            for (int i = 0; i < stack.size(); i++) if (stack.get(i).errand().isEmpty()) { stack.remove(i); break; }
+        }
         setDirty();
     }
 
@@ -152,10 +174,10 @@ public final class ParkedSessionsData extends SavedData {
         setDirty();
     }
 
-    /** Drop the player's whole stack ({@code /npcs_ld dialog end}). */
-    public boolean clear(UUID player) {
-        boolean had = parked.remove(player) != null;
-        if (had) setDirty();
-        return had;
+    /** Drop the player's whole stack ({@code /npcs_ld dialog end}); returns what was in it. */
+    public List<Parked> clear(UUID player) {
+        List<Parked> had = parked.remove(player);
+        if (had != null) setDirty();
+        return had == null ? List.of() : had;
     }
 }

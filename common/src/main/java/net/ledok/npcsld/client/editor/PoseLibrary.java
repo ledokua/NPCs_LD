@@ -32,7 +32,7 @@ public final class PoseLibrary {
 
     public static void save(String name, NpcPose pose) throws IOException {
         String safe = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "_");
-        Path file = dir().resolve(safe + ".json");
+        Path file = net.ledok.npcsld.util.LocalFiles.file(dir(), safe);
         Files.createDirectories(file.getParent());
         JsonElement json = NpcPose.CODEC.encodeStart(JsonOps.INSTANCE, pose).getOrThrow();
         Files.writeString(file, DialogManager.GSON.toJson(json), StandardCharsets.UTF_8);
@@ -40,20 +40,20 @@ public final class PoseLibrary {
 
     public static void delete(String name) {
         try {
-            Files.deleteIfExists(dir().resolve(name + ".json"));
+            Files.deleteIfExists(net.ledok.npcsld.util.LocalFiles.file(dir(), name));
         } catch (IOException e) {
             NpcsLd.LOGGER.error("Failed to delete pose {}", name, e);
         }
     }
 
     public static Optional<NpcPose> load(String name) {
-        Path file = dir().resolve(name + ".json");
         try {
+            Path file = net.ledok.npcsld.util.LocalFiles.file(dir(), name);
             JsonElement json = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
             return NpcPose.CODEC.parse(JsonOps.INSTANCE, json)
                     .resultOrPartial(err -> NpcsLd.LOGGER.error("Bad pose {}: {}", file, err));
         } catch (IOException e) {
-            NpcsLd.LOGGER.error("Failed to read pose {}", file, e);
+            NpcsLd.LOGGER.error("Failed to read pose {}", name, e);
             return Optional.empty();
         }
     }

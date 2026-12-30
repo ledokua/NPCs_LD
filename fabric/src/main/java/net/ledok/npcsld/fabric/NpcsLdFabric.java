@@ -102,6 +102,8 @@ public final class NpcsLdFabric implements ModInitializer {
 
         PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.JournalPayloads.Entries.TYPE,
                 net.ledok.npcsld.network.JournalPayloads.Entries.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.JournalPayloads.Open.TYPE,
+                net.ledok.npcsld.network.JournalPayloads.Open.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.JournalPayloads.Notice.TYPE,
                 net.ledok.npcsld.network.JournalPayloads.Notice.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.ReputationPayloads.Standings.TYPE,

@@ -3,6 +3,8 @@ package net.ledok.npcsld.quest;
 import net.ledok.npcsld.dialog.PlayerFlagsData;
 import net.ledok.npcsld.reputation.ReputationManager;
 import net.ledok.npcsld.reputation.Reputations;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -51,6 +53,7 @@ public final class QuestHooks {
     public static void onJoin(ServerPlayer player) {
         if (!ReputationManager.get().all().isEmpty()) Reputations.sendAll(player);
         QuestEngine.onJoin(player);
+        if (player.hasPermissions(2)) QuestSettings.problem().ifPresent(p -> player.sendSystemMessage(Component.literal("[NPCs_LD] " + p).withStyle(ChatFormatting.YELLOW)));
     }
 
     public static void onDisconnect(ServerPlayer player) {

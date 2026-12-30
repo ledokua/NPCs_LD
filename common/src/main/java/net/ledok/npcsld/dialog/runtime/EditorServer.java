@@ -24,7 +24,7 @@ public final class EditorServer {
         }
         DialogGraph graph = DialogManager.get().graph(dialogId);
         String json = graph != null ? DialogManager.toJson(graph) : DialogManager.toJson(DialogGraph.builder().build());
-        DialogNetwork.INSTANCE.sendToPlayer(player, new EditorPayloads.Open(dialogId, json, npc != null ? npc.getId() : -1));
+        DialogNetwork.INSTANCE.sendToPlayer(player, new EditorPayloads.Open(dialogId, json, npc != null ? npc.getId() : -1, DialogManager.get().version(dialogId)));
     }
 
     /** The editing client asked to load another dialog into the editor. */
@@ -180,6 +180,11 @@ public final class EditorServer {
             reply(player, id, false, "invalid graph: " + e.getMessage());
             return;
         }
+        int now = DialogManager.get().version(id);
+        if (payload.version() != now) {
+            DialogNetwork.INSTANCE.sendToPlayer(player, new EditorPayloads.SaveResult(id, false, "not saved: " + id + " is not what it was when you opened it", now, true));
+            return;
+        }
         String blocked = errorSummary(graph);
         if (blocked != null) { reply(player, id, false, "not saved: " + blocked); return; }
         try {
@@ -209,6 +214,6 @@ public final class EditorServer {
     }
 
     private static void reply(ServerPlayer player, ResourceLocation id, boolean ok, String msg) {
-        DialogNetwork.INSTANCE.sendToPlayer(player, new EditorPayloads.SaveResult(id, ok, msg));
+        DialogNetwork.INSTANCE.sendToPlayer(player, new EditorPayloads.SaveResult(id, ok, msg, DialogManager.get().version(id), false));
     }
 }

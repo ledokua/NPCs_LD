@@ -3,6 +3,7 @@ package net.ledok.npcsld.npc;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.dialog.condition.Condition;
+import net.ledok.npcsld.dialog.condition.UnreadableCondition;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -51,7 +52,7 @@ public record NpcData(
                     .xmap(l -> (Set<EquipmentSlot>) new LinkedHashSet<>(l), List::copyOf).forGetter(NpcData::hiddenEquipment),
             ResourceLocation.CODEC.optionalFieldOf("mob_model").forGetter(NpcData::mobModel),
             ResourceLocation.CODEC.optionalFieldOf("reputation").forGetter(NpcData::reputation),
-            Condition.CODEC.listOf().lenientOptionalFieldOf("visible_when", List.of()).forGetter(NpcData::visibleWhen)
+            UnreadableCondition.KEEPING.listOf().lenientOptionalFieldOf("visible_when", List.of()).forGetter(NpcData::visibleWhen)
     ).apply(i, NpcData::new));
 
     public static final NpcData DEFAULT = new NpcData(Component.literal("NPC"), true, SkinSource.Default.STEVE,

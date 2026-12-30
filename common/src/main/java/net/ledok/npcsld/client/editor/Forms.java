@@ -131,7 +131,10 @@ public final class Forms {
         return GROUPS.getOrDefault(id.getNamespace(), id.getNamespace());
     }
 
-    public static String conditionGroup(ConditionType<?> t) { return groupOf(ConditionTypes.REGISTRY.idOf(t)); }
+    public static String conditionGroup(ConditionType<?> t) {
+        ResourceLocation id = ConditionTypes.REGISTRY.idOf(t);
+        return id == null ? VANILLA : groupOf(id); // none: what stands in for a condition that can't be read
+    }
     public static String actionGroup(ActionType<?> t) { return groupOf(ActionTypes.REGISTRY.idOf(t)); }
 
     /** Group labels in registration order, Vanilla first, only those with at least one type. */
@@ -168,7 +171,9 @@ public final class Forms {
 
     public static String conditionLabel(ConditionType<?> t) {
         Entry<?> e = CONDITIONS.get(t);
-        return e != null ? e.label() : ConditionTypes.REGISTRY.idOf(t).toString();
+        if (e != null) return e.label();
+        ResourceLocation id = ConditionTypes.REGISTRY.idOf(t);
+        return id == null ? "(can't be read here; kept as it is)" : id.toString();
     }
 
     public static String actionLabel(ActionType<?> t) {
@@ -510,8 +515,10 @@ public final class Forms {
     }
 
     private static <T> Field<T> reputation(Function<T, Optional<ResourceLocation>> get, BiFunction<T, Optional<ResourceLocation>, T> set) {
-        return new Field<>("whose (empty = the NPC's own)", Field.Kind.RESOURCE, List.of("@reputations"), v -> get.apply(v).map(Object::toString).orElse(""),
-                (v, s) -> set.apply(v, s.isBlank() ? Optional.empty() : Optional.ofNullable(ResourceLocation.tryParse(s.trim()))));
+        return new Field<>("whose (empty = the NPC's own; for a quest, its giver's)", Field.Kind.RESOURCE, List.of("@reputations"), v -> get.apply(v).map(Object::toString).orElse(""),
+                // What is no id changes nothing: "nobody in particular" would be somebody else.
+                (v, s) -> s.isBlank() ? set.apply(v, Optional.empty())
+                        : Optional.ofNullable(ResourceLocation.tryParse(s.trim())).map(id -> set.apply(v, Optional.of(id))).orElse(v));
     }
 
     private static Optional<String> filled(String s) { return s.isBlank() ? Optional.empty() : Optional.of(s.trim()); }

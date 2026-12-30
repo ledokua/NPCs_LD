@@ -42,19 +42,21 @@ final class FormFields {
                     stack.item(d);
                 }
                 case RESOURCE -> {
-                    label(stack, f.label());
+                    TextNode name = label(stack, f.label());
+                    // Red while the field holds something that was not taken over: the value from before still stands.
+                    Consumer<String> put = s -> { apply.accept(s); name.color(taken(s, f.get().apply(get.get())) ? LABEL : WRONG); };
                     if (f.options().isEmpty()) {
-                        TextField t = new TextField(inner, f.get().apply(value), apply);
+                        TextField t = new TextField(inner, f.get().apply(value), put);
                         t.size(inner, 16);
                         stack.item(t);
                     } else {
                         Stack row = Stack.horizontal().spacing(2);
-                        TextField t = new TextField(inner - 18, f.get().apply(value), apply);
+                        TextField t = new TextField(inner - 18, f.get().apply(value), put);
                         t.size(inner - 18, 16);
                         row.item(t);
                         Button pick = Button.of(16, "…", null);
                         pick.onClick(() -> SuggestionPicker.open(canvas, f.label(), f.options(),
-                                s -> { t.text(s); apply.accept(s); }));
+                                s -> { t.text(s); put.accept(s); }));
                         pick.size(16, 16);
                         row.item(pick);
                         stack.item(row);
@@ -168,7 +170,16 @@ final class FormFields {
         }
     }
 
-    static void label(Stack stack, String text) {
-        stack.item(TextNode.of(text).color(0xFFB0B0B0).scale(0.8f));
+    static TextNode label(Stack stack, String text) {
+        TextNode label = TextNode.of(text).color(LABEL).scale(0.8f);
+        stack.item(label);
+        return label;
+    }
+
+    static final int LABEL = 0xFFB0B0B0, WRONG = 0xFFFF8080;
+
+    /** Whether what was typed was taken over; an id may have got its namespace on the way. */
+    private static boolean taken(String typed, String now) {
+        return typed.trim().replace("minecraft:", "").equals(now.trim().replace("minecraft:", ""));
     }
 }

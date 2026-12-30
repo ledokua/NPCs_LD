@@ -46,7 +46,7 @@
   "npcs_ld.cmd.npc.preset_write_failed": "Could not write preset dialog: %s",
   "npcs_ld.cmd.npc.exported": "Exported to %s",
   "npcs_ld.cmd.npc.export_failed": "Export failed: %s",
-  "key.npcs_ld.journal": "Quest journal (with Shift: hide / show the quest list)",
+  "key.npcs_ld.journal": "Quest journal",
   "key.npcs_ld.toggle_tracker": "Hide / show the quest list",
   "npcs_ld.journal": "Journal",
   "npcs_ld.journal.tab.now": "In progress (%s)",
@@ -63,8 +63,10 @@
   "npcs_ld.journal.here": "nearby",
   "npcs_ld.journal.elsewhere": "another dimension",
   "npcs_ld.journal.more": "%s more in the journal",
-  "npcs_ld.journal.hint": "[%s] journal, [%s] hide",
-  "npcs_ld.journal.shift": "Shift+%s",
+  "npcs_ld.journal.hint": "[%s] journal",
+  "npcs_ld.journal.hint.both": "[%s] journal, [%s] hide",
+  "npcs_ld.journal.hint.unbound": "%s opens the journal. A key for it can be set in Controls",
+  "npcs_ld.journal.none": "There are no quests here",
   "npcs_ld.journal.now_hidden": "Quest list hidden",
   "npcs_ld.journal.now_shown": "Quest list shown",
   "npcs_ld.journal.settings": "Quest list",
@@ -72,6 +74,7 @@
   "npcs_ld.journal.back": "Done",
   "npcs_ld.journal.show": "Show the list",
   "npcs_ld.journal.show.hint": "%s hides it at any time",
+  "npcs_ld.journal.show.hint.unbound": "Controls have a key that hides it at any time",
   "npcs_ld.journal.show.always": "Always",
   "npcs_ld.journal.show.changes": "When something changes",
   "npcs_ld.journal.show.hidden": "Never",
@@ -165,5 +168,5 @@
   "npcs_ld.editor.quests.read_only": "%s comes with a data pack and cannot be changed here",
   "npcs_ld.editor.quests.circle": "%s would come after itself",
   "npcs_ld.editor.quests.unknown": "There is no saved quest %s yet: save the dialog first",
-  "npcs_ld.editor.quests.too_much": "Too much to send: %s"
+  "npcs_ld.editor.quests.damaged": "Nothing saved: the file of %s has parts that can't be read, and they would be lost. The server's log names them"
 }

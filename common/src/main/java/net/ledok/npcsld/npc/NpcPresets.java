@@ -95,7 +95,7 @@ public final class NpcPresets {
      */
     public static Path save(Path dir, String name, NpcPreset preset) throws IOException {
         String safe = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_./-]", "_");
-        Path file = dir.resolve(safe + ".json");
+        Path file = net.ledok.npcsld.util.LocalFiles.file(dir, safe);
         if (preset.comment().isEmpty() && Files.isRegularFile(file)) {
             Optional<String> kept = load(file).flatMap(NpcPreset::comment);
             if (kept.isPresent()) preset = new NpcPreset(preset.npc(), preset.dialogs(), kept);

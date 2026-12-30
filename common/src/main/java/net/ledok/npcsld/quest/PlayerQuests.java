@@ -33,7 +33,7 @@ public final class PlayerQuests extends SavedData {
     /** A player's record of one quest; changed in place by {@link QuestEngine} alone. */
     public static final class Progress {
         private record Saved(int step, long[] counts, boolean[] met, boolean moved, int played, Optional<UUID> giver, Optional<String> outcome,
-                             Optional<String> failure, long endedAt, int times, List<String> did) {
+                             Optional<String> failure, long endedAt, int times, List<String> did, List<Long> seen) {
             static final Codec<Saved> CODEC = RecordCodecBuilder.create(i -> i.group(
                     Codec.INT.optionalFieldOf("step", 0).forGetter(Saved::step),
                     Codec.LONG.listOf().xmap(l -> l.stream().mapToLong(Long::longValue).toArray(), a -> Arrays.stream(a).boxed().toList())
@@ -46,7 +46,8 @@ public final class PlayerQuests extends SavedData {
                     Codec.STRING.optionalFieldOf("failure").forGetter(Saved::failure),
                     Codec.LONG.optionalFieldOf("ended_at", 0L).forGetter(Saved::endedAt),
                     Codec.INT.optionalFieldOf("times", 0).forGetter(Saved::times),
-                    Codec.STRING.listOf().optionalFieldOf("did", List.of()).forGetter(Saved::did)
+                    Codec.STRING.listOf().optionalFieldOf("did", List.of()).forGetter(Saved::did),
+                    Codec.LONG.listOf().optionalFieldOf("seen", List.of()).forGetter(Saved::seen)
             ).apply(i, Saved::new));
 
             private static boolean[] unbox(List<Boolean> l) {
@@ -85,7 +86,7 @@ public final class PlayerQuests extends SavedData {
         int times;
         /** The ids of the objectives done in it. */
         final Set<String> did = new TreeSet<>();
-        /** Per objective: the running total last seen, for conditions that count a player's whole life. Not saved. */
+        /** Per objective: the highest running total seen so far, for conditions that count a player's whole life. */
         long[] seen = new long[0];
 
         /** Start counting for a step with this many objectives. */
@@ -112,7 +113,8 @@ public final class PlayerQuests extends SavedData {
 
         private Saved saved() {
             return new Saved(step, counts, met, moved, played, Optional.ofNullable(giver), Optional.ofNullable(outcome),
-                    Optional.ofNullable(failure), endedAt, times, List.copyOf(did));
+                    Optional.ofNullable(failure), endedAt, times, List.copyOf(did),
+                    Arrays.stream(seen).allMatch(s -> s == UNSEEN) ? List.of() : Arrays.stream(seen).boxed().toList());
         }
 
         private static Progress of(Saved s) {
@@ -128,6 +130,7 @@ public final class PlayerQuests extends SavedData {
             p.endedAt = s.endedAt;
             p.times = s.times;
             p.did.addAll(s.did);
+            p.seen = s.seen.stream().mapToLong(Long::longValue).toArray();
             return p;
         }
     }

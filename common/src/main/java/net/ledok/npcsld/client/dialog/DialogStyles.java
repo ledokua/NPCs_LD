@@ -95,7 +95,7 @@ public final class DialogStyles extends SimpleJsonResourceReloadListener {
      */
     public ResourceLocation saveLocal(String name, DialogStyle style) throws IOException {
         String safe = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_./-]", "_");
-        Path file = localDir().resolve(safe + ".json");
+        Path file = net.ledok.npcsld.util.LocalFiles.file(localDir(), safe);
         Files.createDirectories(file.getParent());
         JsonElement json = DialogStyle.CODEC.encodeStart(JsonOps.INSTANCE, style).getOrThrow();
         Files.writeString(file, DialogManager.GSON.toJson(json), StandardCharsets.UTF_8);

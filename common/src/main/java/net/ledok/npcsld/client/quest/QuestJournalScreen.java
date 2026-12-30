@@ -97,6 +97,8 @@ public final class QuestJournalScreen extends CanvasScreen {
     protected void init() {
         super.init();
         fit();
+        refill = true; // the window may have another size now, and the page with it
+        CAMERA.reset();
     }
 
     /** As large as whole window pixels per unit allow, so text and the parchment's pixels stay sharp at any GUI scale. */
@@ -132,9 +134,10 @@ public final class QuestJournalScreen extends CanvasScreen {
 
     @Override
     protected boolean onCanvasKeyPressed(int key, int modifiers) {
-        if (search != null && search.isFocused() || !NpcsLdKeys.JOURNAL.matches(key, 0)) return false;
-        if (hasShiftDown()) JournalPrefs.toggle();
-        else onClose();
+        if (search != null && search.isFocused()) return false;
+        if (NpcsLdKeys.TOGGLE_TRACKER.matches(key, 0)) JournalPrefs.toggle();
+        else if (NpcsLdKeys.JOURNAL.matches(key, 0)) onClose();
+        else return false;
         return true;
     }
 
@@ -780,7 +783,9 @@ public final class QuestJournalScreen extends CanvasScreen {
         Settings all = new Settings()
                 .add(Option.choice(Component.translatable("npcs_ld.journal.show"), List.of(JournalPrefs.Show.values()), prefs.show,
                         s -> named("show", s), JournalPrefs::show).segmented(false)
-                        .hint(Component.translatable("npcs_ld.journal.show.hint", Component.translatable("npcs_ld.journal.shift", JournalKeys.name()))))
+                        .hint(NpcsLdKeys.TOGGLE_TRACKER.isUnbound()
+                                ? Component.translatable("npcs_ld.journal.show.hint.unbound")
+                                : Component.translatable("npcs_ld.journal.show.hint", JournalKeys.name(NpcsLdKeys.TOGGLE_TRACKER))))
                 .add(Option.choice(Component.translatable("npcs_ld.journal.side"), List.of(JournalPrefs.Side.values()), prefs.side,
                         s -> named("side", s), s -> { prefs.side = s; JournalPrefs.changed(); fit(); }).segmented(true))
                 .add(slider("quests", "", 1, JournalPrefs.QUESTS_MAX, 1, prefs.quests, v -> prefs.quests = v))

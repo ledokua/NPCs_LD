@@ -117,7 +117,7 @@ public final class ConditionEditor {
                         "waitcond:" + index + ":", cond.type(), this::build);
             } else {
                 FormFields.label(stack, "raw JSON");
-                TextField raw = new TextField(inner, Forms.toJson(Condition.CODEC, cond),
+                TextField raw = new TextField(inner, Forms.toJson(net.ledok.npcsld.dialog.condition.UnreadableCondition.KEEPING, cond),
                         s -> Forms.fromJson(Condition.CODEC, s).ifPresent(c -> update(c, "waitcond:" + index + ":json")));
                 raw.size(inner, 16);
                 stack.item(raw);

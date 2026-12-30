@@ -15,15 +15,20 @@
 - **NPCs only some players see**: `visible_when` takes any conditions.
 - **The journal** got a map with a branch for every NPC, a page for standings, failed quests, deadlines and
   search.
+- **Two authors, one dialog.** Saving a dialog somebody else saved since you opened it asks first, instead of
+  putting yours over theirs. The same when *Save as* meets a dialog that is there already.
+- **Fix: a name could lead out of its folder.** Ids with `..` in them are refused wherever the editor writes a
+  file (dialogs, presets, styles, poses, quests).
+- **Fix: a skin that isn't there, or not yet, showed Steve's narrow texture on the wide model.**
 - Servers without quests are not concerned: nothing is sent, nothing is shown.
 - **Fix: the world's data folder was looked for on the disk with every read of a player's flags.** Once at the
   start is enough.
 - **Quest journal, quest list and marks for addons.** Mods with quests of their own can hand them to NPCs_LD
-  and players read them in one place: a parchment **journal** (default key **J**) with the quests by category,
+  and players read them in one place: a parchment **journal** (`/npcs_ld journal`, or a key of their choice) with the quests by category,
   their text, objectives, rewards and the way to whoever gave them; a **quest list** at the edge of the screen
   with counters, distance and an arrow; and **marks over NPCs** — a gold "!" for a quest to take, a green "?"
   for a reward to collect, a grey "?" while the quest is under way. Everything is each player's choice: any
-  quest can be taken off the screen, **Shift + J** hides the whole list, and the journal's settings hold when
+  quest can be taken off the screen, a second key hides the whole list, and the journal's settings hold when
   it shows (always, when something changes, never), its side, height, size and background, and the marks.
   Dialogs, pinned lines and Wait For steps work as before. Addons call `QuestJournal.set(player, source,
   entries)` from the server — see `API.md`. The screen alias `npcs_ld:journal` works in *screen open*

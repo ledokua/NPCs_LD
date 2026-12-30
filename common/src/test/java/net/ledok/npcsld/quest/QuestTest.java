@@ -69,6 +69,112 @@ class QuestTest {
         assertTrue(QuestStage.EMPTY.fulfilled(new boolean[0]));
     }
 
+    /** "Any of these" must not take all of these. */
+    @Test
+    void anyOfThemCostsOne() {
+        var bread = QuestObjective.of(new net.ledok.npcsld.dialog.condition.ItemCondition(BuiltInRegistries.ITEM.wrapAsHolder(Items.BREAD), 1));
+        var deed = QuestObjective.of(new net.ledok.npcsld.dialog.condition.EventCondition("x", 1));
+        QuestStage any = QuestStage.EMPTY.withObjectives(List.of(bread, bread, deed)).withMode(QuestStage.Mode.ANY);
+        assertEquals(List.of(0), any.paid(new boolean[] { true, true, false }));
+        assertEquals(List.of(2), any.paid(new boolean[] { true, true, true }), "what costs nothing goes first");
+        assertEquals(List.of(0, 1), any.withMode(QuestStage.Mode.ALL).paid(new boolean[] { true, true, false }));
+    }
+
+    private static String start(String quest, String asks, String state) {
+        return "{\"type\":\"npcs_ld:quest_start\",\"id\":\"s_" + quest + "\",\"quest\":\"" + quest + "\",\"title\":\"Q\",\"requires\":[{\"type\":\"npcs_ld:quest\",\"quest\":\"" + asks
+                + "\",\"state\":\"" + state + "\"}]}";
+    }
+
+    @Test
+    void questsThatAskEachOtherForLeaveAreNamed() {
+        String circle = "whether it can be taken";
+        assertTrue(problems(graph(start("q", "q", "available"), ""), GraphValidator.Severity.ERROR).stream().anyMatch(p -> p.contains(circle)));
+        assertTrue(problems(graph(start("q", "r", "locked") + "," + start("r", "q", "available"), ""), GraphValidator.Severity.ERROR).stream().anyMatch(p -> p.contains(circle)));
+        assertTrue(problems(graph(start("q", "r", "completed") + "," + start("r", "q", "available"), ""), GraphValidator.Severity.ERROR).stream().noneMatch(p -> p.contains(circle)));
+        QuestIndex across = QuestIndex.build(Map.of(A, graph(start("q", "r", "available"), ""), B, graph(start("r", "q", "available"), "")));
+        assertTrue(across.problems().stream().anyMatch(p -> p.contains(circle)), across.problems()::toString);
+    }
+
+    @Test
+    void stepsThatGoRoundWithNothingToDoAreAnError() {
+        String two = "{\"type\":\"npcs_ld:quest_step\",\"id\":\"b\",\"quest\":\"q\",\"step\":2,\"back\":true}", three = two.replace("\"b\"", "\"c\"").replace("\"step\":2", "\"step\":3");
+        String round = "{\"from\":\"b\",\"from_port\":\"advanced\",\"to\":\"c\"},{\"from\":\"c\",\"from_port\":\"advanced\",\"to\":\"b\"}";
+        assertTrue(problems(graph(START + "," + two + "," + three, round), GraphValidator.Severity.ERROR).stream().anyMatch(p -> p.contains("for ever")));
+        String busy = three.replace("\"back\":true", "\"back\":true,\"objectives\":[{\"condition\":{\"type\":\"npcs_ld:event\",\"event\":\"x\"}}]");
+        assertTrue(problems(graph(START + "," + two + "," + busy, round), GraphValidator.Severity.ERROR).stream().noneMatch(p -> p.contains("for ever")));
+    }
+
+    @Test
+    void rewardsBehindALineAreWarnedOf() {
+        String line = "{\"type\":\"npcs_ld:dialog\",\"id\":\"d\",\"text\":\"Thanks\"}", gift = "{\"type\":\"npcs_ld:action\",\"id\":\"g\",\"actions\":[{\"type\":\"npcs_ld:xp\",\"amount\":5}]}";
+        assertTrue(problems(graph(START + "," + END + "," + line + "," + gift, "{\"from\":\"e\",\"to\":\"d\"},{\"from\":\"d\",\"to\":\"g\"}"), GraphValidator.Severity.WARNING)
+                .stream().anyMatch(p -> p.contains("give first")));
+        assertTrue(problems(graph(START + "," + END + "," + line + "," + gift, "{\"from\":\"e\",\"to\":\"g\"},{\"from\":\"g\",\"to\":\"d\"}"), GraphValidator.Severity.WARNING)
+                .stream().noneMatch(p -> p.contains("give first")));
+    }
+
+    /** A condition from a mod that is not there costs neither its neighbours nor itself. */
+    @Test
+    void whatCannotBeReadIsKept() {
+        var codec = net.ledok.npcsld.dialog.condition.UnreadableCondition.KEEPING.listOf();
+        JsonElement json = JsonParser.parseString("[{\"type\":\"gone:mana\",\"least\":[1,{\"deep\":true}]},{\"type\":\"npcs_ld:flag\",\"key\":\"k\",\"op\":\"is_set\"}]");
+        var read = codec.parse(JsonOps.INSTANCE, json).getOrThrow();
+        assertEquals(2, read.size());
+        assertInstanceOf(net.ledok.npcsld.dialog.condition.FlagCondition.class, read.get(1));
+        assertTrue(read.get(0).test(null));
+        var nbt = codec.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, read).getOrThrow();
+        var back = codec.encodeStart(JsonOps.INSTANCE, codec.parse(net.minecraft.nbt.NbtOps.INSTANCE, nbt).getOrThrow()).getOrThrow().getAsJsonArray();
+        assertEquals("gone:mana", back.get(0).getAsJsonObject().get("type").getAsString(), "through the save and back");
+        assertEquals(json.getAsJsonArray().get(1), back.get(1));
+    }
+
+    @Test
+    void aBrokenSettingsFileChangesNothing(@org.junit.jupiter.api.io.TempDir java.nio.file.Path config) throws IOException {
+        java.nio.file.Path file = config.resolve("npcs_ld/quests.json");
+        java.nio.file.Files.createDirectories(file.getParent());
+        try {
+            java.nio.file.Files.writeString(file, "{\"reputation\": false,,}");
+            QuestSettings.setLocalPath(config);
+            QuestSettings.reload();
+            assertTrue(QuestSettings.problem().isPresent());
+            assertFalse(QuestSettings.get().quests(), "nobody knows what was switched off, so nothing moves");
+            java.nio.file.Files.writeString(file, "{\"reputation\": false}");
+            QuestSettings.reload();
+            assertTrue(QuestSettings.problem().isEmpty());
+            assertTrue(QuestSettings.get().quests());
+            java.nio.file.Files.writeString(file, "{\"reputation\": fal");
+            QuestSettings.reload();
+            assertTrue(QuestSettings.problem().isPresent());
+            assertTrue(QuestSettings.get().quests());
+            assertFalse(QuestSettings.get().reputation(), "the settings from before stay");
+            QuestSettings.save(QuestSettings.DEFAULT);
+            assertTrue(QuestSettings.problem().isEmpty());
+            assertEquals("{\"reputation\": fal", java.nio.file.Files.readString(file.resolveSibling("quests.json.broken")));
+        } finally {
+            QuestSettings.setLocalPath(null);
+        }
+    }
+
+    @Test
+    void longAnswersTravelInParts() {
+        String json = "a𝄞".repeat(500);
+        var parts = net.ledok.npcsld.network.QuestEditorPayloads.Answer.parts("quests", json, 100);
+        assertTrue(parts.get(0).first() && !parts.get(0).last());
+        assertTrue(parts.get(parts.size() - 1).last());
+        assertEquals(1, parts.stream().filter(p -> p.first()).count());
+        assertTrue(parts.stream().noneMatch(p -> p.json().length() > 100 || Character.isHighSurrogate(p.json().charAt(p.json().length() - 1))));
+        assertEquals(json, String.join("", parts.stream().map(p -> p.json()).toList()));
+        assertEquals(1, net.ledok.npcsld.network.QuestEditorPayloads.Answer.parts("quests", "", 100).size());
+    }
+
+    @Test
+    void namesDoNotLeadOutOfTheirFolder(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws IOException {
+        assertEquals(dir.resolve("town/baker.json").toAbsolutePath().normalize(), net.ledok.npcsld.util.LocalFiles.file(dir, "town/baker"));
+        for (String bad : List.of("../server", "a/../../b", "../" + dir.getFileName() + "x/b")) {
+            assertThrows(IOException.class, () -> net.ledok.npcsld.util.LocalFiles.file(dir, bad), bad);
+        }
+    }
+
     @Test
     void inOrderOpensOneAfterAnother() {
         QuestStage s = stage(QuestStage.Mode.IN_ORDER, false, true, false);

@@ -42,8 +42,13 @@ final class QuestForms {
     private QuestForms(QuestFields f, String nodeId, Consumer<UnaryOperator<GraphNode>> edit, Supplier<GraphNode> node, Texts texts) {
         this.f = f;
         this.nodeId = nodeId;
-        this.edit = edit;
-        this.node = node;
+        // A popup may outlive its node (deleted, or undone): it goes on showing what was there last, and changes nothing.
+        GraphNode[] last = { node.get() };
+        this.edit = change -> edit.accept(x -> x.getClass() == last[0].getClass() ? change.apply(x) : x);
+        this.node = () -> {
+            GraphNode now = node.get();
+            return now != null && now.getClass() == last[0].getClass() ? last[0] = now : last[0];
+        };
         this.texts = texts;
     }
 
@@ -95,7 +100,7 @@ final class QuestForms {
         f.heading("Who may take it");
         f.ids("after these quests are completed", n.rules().after(), List.of("@quests"), v -> rules(r -> r.withAfter(v)));
         f.label("and only while");
-        f.conditions(nodeId, () -> ((QuestStartNode) node.get()).rules().requires(), (v, key) -> rules(r -> r.withRequires(v)));
+        f.conditions(nodeId, () -> ((QuestStartNode) node.get()).rules().requires(), (v, key) -> f.edit(key, () -> rules(r -> r.withRequires(v))));
         f.ids("cannot go together with", n.rules().closes(), List.of("@quests"), v -> rules(r -> r.withCloses(v)));
         if (!n.rules().closes().isEmpty()) f.note("Taking one fails the other if it is under way, and closes it.");
 
@@ -137,7 +142,7 @@ final class QuestForms {
         texts.row("journal text", () -> stage.get().text(), c -> change.accept(s -> s.withText(c)));
         f.label("objectives (hold ≡ to reorder)");
         Supplier<List<QuestObjective>> get = () -> stage.get().objectives();
-        BiConsumer<List<QuestObjective>, Object> set = (l, key) -> change.accept(s -> s.withObjectives(l));
+        BiConsumer<List<QuestObjective>, Object> set = (l, key) -> f.edit(key, () -> change.accept(s -> s.withObjectives(l)));
         f.stack().item(new EntryListWidget<>(f.inner(), get, (l, key) -> { set.accept(l, key); if (key == null) f.rebuild(); },
                 o -> f.fit((o.optional() ? "○ " : "● ") + QuestTexts.of(o).getString(), f.inner() - 84),
                 i -> ObjectiveEditor.open(f.canvas(), nodeId, i, get, set, f::rebuild), "(none: the way on leads through a conversation)", "objectives:reorder"));

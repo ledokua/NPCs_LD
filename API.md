@@ -165,7 +165,9 @@ methods.
 `Quests.reputation(player, id)` reads a player's reputation and `Quests.addReputation(player, id, amount)`
 changes it the way a dialog does, friends and rivals included. `QuestEvents.LISTENERS` and
 `ReputationEvents.CHANGED` tell of every change, whoever made it: a dialog, a command, the clock or another
-mod.
+mod. They come in the order things happen (`TAKEN` before the first `STEP`), and `FORGOTTEN` says that an operator
+took a quest out of the player's past. A condition from your mod in an NPC's `visible_when` outlives your mod: while it is
+missing the condition is kept unread, and works again when it is back.
 
 ## Stability
 

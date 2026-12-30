@@ -16,6 +16,7 @@ public final class ClientStandings {
     private ClientStandings() {}
 
     public static void handle(ReputationPayloads.Standings payload) {
+        ClientJournal.server();
         if (payload.all()) KNOWN.clear();
         for (Standing s : payload.standings()) {
             Standing before = KNOWN.put(s.id(), s);

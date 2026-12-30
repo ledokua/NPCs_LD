@@ -46,7 +46,7 @@
   "npcs_ld.cmd.npc.preset_write_failed": "Не вдалося записати діалог пресета: %s",
   "npcs_ld.cmd.npc.exported": "Експортовано до %s",
   "npcs_ld.cmd.npc.export_failed": "Помилка експорту: %s",
-  "key.npcs_ld.journal": "Журнал завдань (із Shift: сховати / показати список)",
+  "key.npcs_ld.journal": "Журнал завдань",
   "key.npcs_ld.toggle_tracker": "Сховати / показати список завдань",
   "npcs_ld.journal": "Журнал",
   "npcs_ld.journal.tab.now": "В роботі (%s)",
@@ -63,8 +63,10 @@
   "npcs_ld.journal.here": "поруч",
   "npcs_ld.journal.elsewhere": "інший вимір",
   "npcs_ld.journal.more": "Ще в журналі: %s",
-  "npcs_ld.journal.hint": "[%s] журнал, [%s] сховати",
-  "npcs_ld.journal.shift": "Shift+%s",
+  "npcs_ld.journal.hint": "[%s] журнал",
+  "npcs_ld.journal.hint.both": "[%s] журнал, [%s] сховати",
+  "npcs_ld.journal.hint.unbound": "%s відкриває журнал. Клавішу для нього можна призначити в налаштуваннях керування",
+  "npcs_ld.journal.none": "Завдань тут немає",
   "npcs_ld.journal.now_hidden": "Список завдань сховано",
   "npcs_ld.journal.now_shown": "Список завдань показано",
   "npcs_ld.journal.settings": "Список завдань",
@@ -72,6 +74,7 @@
   "npcs_ld.journal.back": "Готово",
   "npcs_ld.journal.show": "Показувати список",
   "npcs_ld.journal.show.hint": "%s ховає його будь-коли",
+  "npcs_ld.journal.show.hint.unbound": "Клавішу, що ховає його будь-коли, можна призначити в налаштуваннях керування",
   "npcs_ld.journal.show.always": "Завжди",
   "npcs_ld.journal.show.changes": "Коли щось змінилося",
   "npcs_ld.journal.show.hidden": "Ніколи",
@@ -165,5 +168,5 @@
   "npcs_ld.editor.quests.read_only": "%s походить із пакета даних, тут його не змінити",
   "npcs_ld.editor.quests.circle": "%s вийшло б після самого себе",
   "npcs_ld.editor.quests.unknown": "Збереженого квесту %s ще немає: спершу збережіть діалог",
-  "npcs_ld.editor.quests.too_much": "Забагато даних: %s"
+  "npcs_ld.editor.quests.damaged": "Не збережено: у файлі %s є частини, які не вдалося прочитати, і вони б зникли. Їх названо в журналі сервера"
 }

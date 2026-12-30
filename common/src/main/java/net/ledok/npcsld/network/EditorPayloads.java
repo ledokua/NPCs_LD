@@ -11,25 +11,33 @@ import net.minecraft.resources.ResourceLocation;
 public final class EditorPayloads {
     private EditorPayloads() {}
 
-    /** S2C: open the graph editor on this dialog. {@code npcEntityId} is -1 when opened by command. */
-    public record Open(ResourceLocation dialogId, String graphJson, int npcEntityId) implements CustomPacketPayload {
+    /**
+     * S2C: open the graph editor on this dialog. {@code npcEntityId} is -1 when opened by command; {@code version} says what
+     * the dialog is like now, to be sent back with {@link Save}.
+     */
+    public record Open(ResourceLocation dialogId, String graphJson, int npcEntityId, int version) implements CustomPacketPayload {
         public static final Type<Open> TYPE = new Type<>(NpcsLd.id("editor_open"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Open> STREAM_CODEC = StreamCodec.composite(
                 ResourceLocation.STREAM_CODEC, Open::dialogId,
                 ByteBufCodecs.stringUtf8(1 << 20), Open::graphJson,
                 ByteBufCodecs.INT, Open::npcEntityId,
+                ByteBufCodecs.INT, Open::version,
                 Open::new);
 
         @Override public Type<Open> type() { return TYPE; }
     }
 
-    /** C2S: write a graph to the server's local folders ({@code world:} / {@code config:}). */
-    public record Save(ResourceLocation dialogId, String graphJson, int npcEntityId) implements CustomPacketPayload {
+    /**
+     * C2S: write a graph to the server's local folders ({@code world:} / {@code config:}). {@code version} is the one the
+     * author's work began from (0: there was no such dialog); if the dialog is another by now, nothing is written.
+     */
+    public record Save(ResourceLocation dialogId, String graphJson, int npcEntityId, int version) implements CustomPacketPayload {
         public static final Type<Save> TYPE = new Type<>(NpcsLd.id("editor_save"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Save> STREAM_CODEC = StreamCodec.composite(
                 ResourceLocation.STREAM_CODEC, Save::dialogId,
                 ByteBufCodecs.stringUtf8(1 << 20), Save::graphJson,
                 ByteBufCodecs.INT, Save::npcEntityId,
+                ByteBufCodecs.INT, Save::version,
                 Save::new);
 
         @Override public Type<Save> type() { return TYPE; }
@@ -153,13 +161,18 @@ public final class EditorPayloads {
         @Override public Type<UpdateNpc> type() { return TYPE; }
     }
 
-    /** S2C: outcome of a save. */
-    public record SaveResult(ResourceLocation dialogId, boolean ok, String message) implements CustomPacketPayload {
+    /**
+     * S2C: outcome of a save. {@code version} is what the dialog is like now; not {@code ok} and {@code changed}: somebody
+     * else saved it in the meantime, so the author has to say whether theirs is to take its place.
+     */
+    public record SaveResult(ResourceLocation dialogId, boolean ok, String message, int version, boolean changed) implements CustomPacketPayload {
         public static final Type<SaveResult> TYPE = new Type<>(NpcsLd.id("editor_save_result"));
         public static final StreamCodec<RegistryFriendlyByteBuf, SaveResult> STREAM_CODEC = StreamCodec.composite(
                 ResourceLocation.STREAM_CODEC, SaveResult::dialogId,
                 ByteBufCodecs.BOOL, SaveResult::ok,
                 ByteBufCodecs.STRING_UTF8, SaveResult::message,
+                ByteBufCodecs.INT, SaveResult::version,
+                ByteBufCodecs.BOOL, SaveResult::changed,
                 SaveResult::new);
 
         @Override public Type<SaveResult> type() { return TYPE; }

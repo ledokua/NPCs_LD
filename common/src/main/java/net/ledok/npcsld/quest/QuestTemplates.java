@@ -114,7 +114,7 @@ public final class QuestTemplates extends SimpleJsonResourceReloadListener {
     /** Only {@code config:} ones are the author's to write. */
     public void saveLocal(ResourceLocation id, Template template) throws IOException {
         if (dir == null || !id.getNamespace().equals(DialogManager.CONFIG_NAMESPACE)) throw new IOException("Templates are saved under config: only");
-        Path file = dir.resolve(id.getPath() + ".json");
+        Path file = LocalFiles.file(dir, id.getPath());
         Files.createDirectories(file.getParent());
         Files.writeString(file, DialogManager.GSON.toJson(Template.CODEC.encodeStart(DialogManager.ops(), template).getOrThrow()), StandardCharsets.UTF_8);
         reloadLocal();
@@ -122,7 +122,7 @@ public final class QuestTemplates extends SimpleJsonResourceReloadListener {
 
     public boolean deleteLocal(ResourceLocation id) throws IOException {
         if (dir == null || !id.getNamespace().equals(DialogManager.CONFIG_NAMESPACE)) return false;
-        boolean deleted = Files.deleteIfExists(dir.resolve(id.getPath() + ".json"));
+        boolean deleted = Files.deleteIfExists(LocalFiles.file(dir, id.getPath()));
         if (deleted) reloadLocal();
         return deleted;
     }

@@ -18,7 +18,6 @@ import net.ledok.vectorlib.client.presentation.Placement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
@@ -50,6 +49,10 @@ public final class QuestTrackerHud {
     /** Everything the drawn list depends on; an equal key keeps the canvas. */
     private record Key(int journal, int prefs, List<String> quests, boolean hint, int room, Object language, boolean sample) {}
 
+    /** What is listed, found out once a tick and whenever the journal or the player's choices change, not every frame. */
+    private record Listed(long tick, int journal, int prefs, boolean sample, List<JournalEntry> quests, List<String> ids, boolean hint) {}
+
+    private static @Nullable Listed listed;
     private static @Nullable VectorCanvas canvas;
     private static CanvasOverlay.@Nullable Handle handle;
     private static @Nullable Key built;
@@ -68,6 +71,7 @@ public final class QuestTrackerHud {
         handle = null;
         canvas = null;
         built = null;
+        listed = null;
         LIVE.clear();
         CLOCKS.clear();
         ITEMS.clear();
@@ -97,21 +101,18 @@ public final class QuestTrackerHud {
         if (mc.level == null) return;
         boolean sample = mc.screen instanceof QuestJournalScreen j && j.settingsOpen();
         long ms = System.currentTimeMillis();
-        List<JournalEntry> quests = listed(ClientJournal.all(), sample ? JournalPrefs.Show.ALWAYS : JournalPrefs.get().show, ms);
-        if (sample && quests.isEmpty()) quests = List.of(sampleQuest());
-        // Another screen has its own things at the edges, and a blocking dialog its own words.
-        boolean free = mc.screen == null || mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen || sample;
-        boolean want = !quests.isEmpty() && free && !mc.getDebugOverlay().showDebugScreen();
+        Listed now = listed(sample, ms);
+        // Another screen has its own things at the edges, an open chat its lines, and a blocking dialog its own words.
+        boolean free = mc.screen == null || sample;
+        boolean want = !now.quests.isEmpty() && free && !mc.getDebugOverlay().showDebugScreen();
         PRESENCE.set(want);
         if (want) {
-            boolean hint = !sample && JournalPrefs.get().hints <= HINTS && quests.stream().map(e -> ClientJournal.change(e.id()))
-                    .anyMatch(c -> c != null && c.quest() && ms - c.atMs() < TAKEN_MS);
             int room = room();
-            Key key = new Key(ClientJournal.version(), JournalPrefs.version(), quests.stream().map(e -> e.id().toString()).toList(), hint, room,
+            Key key = new Key(now.journal, now.prefs, now.ids, now.hint, room,
                     net.minecraft.locale.Language.getInstance(), sample);
             if (!key.equals(built)) {
                 built = key;
-                build(mc.font, quests, hint, room, ms);
+                build(mc.font, now.quests, now.hint, room, ms);
             }
         }
         if (canvas == null) return;
@@ -124,13 +125,24 @@ public final class QuestTrackerHud {
         handle.placement(placement(shown)).visible(shown > 0.02f && !mc.options.hideGui);
         canvas.opacity(shown);
         ITEMS.forEach(i -> i.visible(shown > 0.6f)); // items ignore opacity
-        follow();
+        if (shown > 0.02f) follow();
     }
 
-    /** One unit is a whole number of the window's own pixels (times the player's size), so the text stays sharp. */
+    private static Listed listed(boolean sample, long ms) {
+        long tick = ms / 50;
+        Listed was = listed;
+        if (was != null && was.tick == tick && was.sample == sample && was.journal == ClientJournal.version() && was.prefs == JournalPrefs.version()) return was;
+        List<JournalEntry> quests = listed(ClientJournal.all(), sample ? JournalPrefs.Show.ALWAYS : JournalPrefs.get().show, ms);
+        if (sample && quests.isEmpty()) quests = List.of(sampleQuest());
+        boolean hint = !sample && JournalPrefs.get().hints <= HINTS && quests.stream().map(e -> ClientJournal.change(e.id()))
+                .anyMatch(c -> c != null && c.quest() && ms - c.atMs() < TAKEN_MS);
+        return listed = new Listed(tick, ClientJournal.version(), JournalPrefs.version(), sample, quests, quests.stream().map(e -> e.id().toString()).toList(), hint);
+    }
+
     /** How wide the list is on the screen, in GUI units. */
     static float width() { return WIDTH * scale(); }
 
+    /** One unit is a whole number of the window's own pixels (times the player's size), so the text stays sharp. */
     static float scale() {
         var window = Minecraft.getInstance().getWindow();
         int pixels = Math.max(2, Math.round(window.getHeight() / 540f));
@@ -336,9 +348,10 @@ public final class QuestTrackerHud {
     }
 
     private static float hint(CanvasGroup g, Font font, float y) {
-        if (NpcsLdKeys.JOURNAL.isUnbound()) return y;
-        Component key = JournalKeys.name();
-        MutableComponent text = Component.translatable("npcs_ld.journal.hint", key, Component.translatable("npcs_ld.journal.shift", key));
+        Component journal = JournalKeys.name(NpcsLdKeys.JOURNAL);
+        Component text = NpcsLdKeys.JOURNAL.isUnbound() ? Component.translatable("npcs_ld.journal.hint.unbound", "/npcs_ld journal")
+                : NpcsLdKeys.TOGGLE_TRACKER.isUnbound() ? Component.translatable("npcs_ld.journal.hint", journal)
+                : Component.translatable("npcs_ld.journal.hint.both", journal, JournalKeys.name(NpcsLdKeys.TOGGLE_TRACKER));
         TextNode node = TextNode.of(text).maxWidth((int) (WIDTH - 16)).color(DIM).shadow(true).at(8, y);
         g.add(node);
         return y + node.height(font);

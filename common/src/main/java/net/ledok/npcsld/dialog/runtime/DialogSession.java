@@ -280,6 +280,7 @@ public final class DialogSession {
         current = null;
         waiting = null;
         if (offstage) return; // nobody ever knew of it
+        if (errand != null) ParkedSessionsData.get(player().server).setDirty(); // it may stand there as under way
         if (errand != null && viewId == 0) { // things were done without a word
             DialogSessions.remove(this);
             return;
@@ -325,7 +326,7 @@ public final class DialogSession {
         List<String> groups = new ArrayList<>();
         for (int i = stack.size() - 2; i >= 0; i--) groups.add(stack.get(i).returnNode());
         ParkedSessionsData.get(player().server).push(player().getUUID(), new ParkedSessionsData.Parked(graphId, Optional.ofNullable(npcUuid),
-                defaultStyle, groups, Optional.empty(), Optional.of(node), -1, List.of(), anchorPos, anchorDim, false, parkedErrand(), true));
+                defaultStyle, groups, Optional.empty(), Optional.of(node), -1, List.of(), anchorPos, anchorDim, false, parkedErrand(), true, Optional.empty()));
         close();
     }
 
@@ -738,7 +739,7 @@ public final class DialogSession {
         return new ParkedSessionsData.Parked(graphId, Optional.ofNullable(npcUuid), defaultStyle, groups,
                 Optional.ofNullable(w != null ? w.nodeId() : null),
                 Optional.ofNullable(current != null ? current.id() : null),
-                remaining, progress, anchorPos, anchorDim, respawnedAway, parkedErrand(), false);
+                remaining, progress, anchorPos, anchorDim, respawnedAway, parkedErrand(), false, Optional.empty());
     }
 
     /**
@@ -753,7 +754,8 @@ public final class DialogSession {
         if (parked.fresh()) { // put away before it was ever begun: from this node on nothing has happened yet
             String node = parked.lineNode().orElse("");
             if (g.node(node) == null) return false;
-            run(node);
+            if (parked.port().isPresent()) runFrom(advance(node, parked.port().get()));
+            else run(node);
             return true;
         }
         GraphNode wait = parked.waitNode().map(g::node).orElse(null);

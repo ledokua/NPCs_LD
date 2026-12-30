@@ -1,6 +1,7 @@
 package net.ledok.npcsld;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.ledok.npcsld.dialog.DialogGraph;
@@ -24,6 +25,7 @@ import java.util.List;
 /**
  * Server commands. Loader glue registers them.
  * <pre>
+ * /npcs_ld journal                     open one's own quest journal; for every player
  * /npcs_ld dialogs list | validate &lt;id&gt; | dump &lt;id&gt; | reload
  * /npcs_ld dialog pause|continue|end [player]   park / resume / kill a conversation
  * /npcs_ld talk &lt;id&gt; [player]          open a dialog without an NPC
@@ -39,11 +41,14 @@ public final class NpcsLdCommands {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, net.minecraft.commands.CommandBuildContext buildContext) {
         dispatcher.register(Commands.literal(NpcsLd.MOD_ID)
-                .requires(src -> src.hasPermission(2))
-                .then(NpcCommands.build())
-                .then(QuestCommands.quests())
-                .then(QuestCommands.reputations())
-                .then(Commands.literal("dialogs")
+                .then(Commands.literal("journal").requires(CommandSourceStack::isPlayer).executes(ctx -> {
+                    net.ledok.npcsld.network.DialogNetwork.INSTANCE.sendToPlayer(ctx.getSource().getPlayerOrException(), new net.ledok.npcsld.network.JournalPayloads.Open());
+                    return 1;
+                }))
+                .then(operators(NpcCommands.build()))
+                .then(operators(QuestCommands.quests()))
+                .then(operators(QuestCommands.reputations()))
+                .then(operators(Commands.literal("dialogs"))
                         .then(Commands.literal("list").executes(ctx -> list(ctx.getSource())))
                         .then(Commands.literal("validate")
                                 .then(Commands.argument("id", ResourceLocationArgument.id()).suggests(DIALOG_IDS)
@@ -58,13 +63,13 @@ public final class NpcsLdCommands {
                             ctx.getSource().sendSuccess(() -> Component.translatable("npcs_ld.cmd.dialogs.reloaded", DialogManager.get().graphs().size()), true);
                             return 1;
                         })))
-                .then(Commands.literal("editor")
+                .then(operators(Commands.literal("editor"))
                         .then(Commands.argument("id", ResourceLocationArgument.id()).suggests(DIALOG_IDS)
                                 .executes(ctx -> {
                                     EditorServer.open(ctx.getSource().getPlayerOrException(), ResourceLocationArgument.getId(ctx, "id"), null);
                                     return 1;
                                 })))
-                .then(Commands.literal("dialog")
+                .then(operators(Commands.literal("dialog"))
                         .then(Commands.literal("pause")
                                 .executes(ctx -> dialogPause(ctx.getSource(), ctx.getSource().getPlayerOrException()))
                                 .then(Commands.argument("player", EntityArgument.player())
@@ -77,14 +82,14 @@ public final class NpcsLdCommands {
                                 .executes(ctx -> dialogEnd(ctx.getSource(), ctx.getSource().getPlayerOrException()))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(ctx -> dialogEnd(ctx.getSource(), EntityArgument.getPlayer(ctx, "player"))))))
-                .then(Commands.literal("talk")
+                .then(operators(Commands.literal("talk"))
                         .then(Commands.argument("id", ResourceLocationArgument.id()).suggests(DIALOG_IDS)
                                 .executes(ctx -> talk(ctx.getSource(), ResourceLocationArgument.getId(ctx, "id"),
                                         ctx.getSource().getPlayerOrException()))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(ctx -> talk(ctx.getSource(), ResourceLocationArgument.getId(ctx, "id"),
                                                 EntityArgument.getPlayer(ctx, "player"))))))
-                .then(Commands.literal("flags")
+                .then(operators(Commands.literal("flags"))
                         .then(Commands.literal("list").executes(ctx -> flagsList(ctx.getSource(), ctx.getSource().getPlayerOrException()))
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(ctx -> flagsList(ctx.getSource(), EntityArgument.getPlayer(ctx, "player")))))
@@ -102,6 +107,11 @@ public final class NpcsLdCommands {
                         .then(Commands.literal("reset")
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(ctx -> flagsReset(ctx.getSource(), EntityArgument.getPlayer(ctx, "player")))))));
+    }
+
+    /** All but the journal is for those who run the server. */
+    private static LiteralArgumentBuilder<CommandSourceStack> operators(LiteralArgumentBuilder<CommandSourceStack> command) {
+        return command.requires(src -> src.hasPermission(2));
     }
 
     private static int dialogPause(CommandSourceStack src, ServerPlayer player) {

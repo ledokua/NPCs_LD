@@ -148,6 +148,8 @@ public final class NpcsLdNeoForge {
         r.playToClient(DialogPayloads.WaitProgress.TYPE, DialogPayloads.WaitProgress.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.waitProgress(p));
         r.playToClient(net.ledok.npcsld.network.JournalPayloads.Entries.TYPE, net.ledok.npcsld.network.JournalPayloads.Entries.STREAM_CODEC,
                 (p, ctx) -> NeoForgeClientPayloads.journal(p));
+        r.playToClient(net.ledok.npcsld.network.JournalPayloads.Open.TYPE, net.ledok.npcsld.network.JournalPayloads.Open.STREAM_CODEC,
+                (p, ctx) -> NeoForgeClientPayloads.openJournal(p));
         r.playToClient(net.ledok.npcsld.network.JournalPayloads.Notice.TYPE, net.ledok.npcsld.network.JournalPayloads.Notice.STREAM_CODEC,
                 (p, ctx) -> NeoForgeClientPayloads.questNotice(p));
         r.playToClient(net.ledok.npcsld.network.ReputationPayloads.Standings.TYPE, net.ledok.npcsld.network.ReputationPayloads.Standings.STREAM_CODEC,

@@ -3,6 +3,7 @@ package net.ledok.npcsld.quest;
 import net.ledok.npcsld.dialog.DialogGraph;
 import net.ledok.npcsld.dialog.DialogManager;
 import net.ledok.npcsld.dialog.GraphValidator.Severity;
+import net.ledok.npcsld.dialog.PortDef;
 import net.ledok.npcsld.dialog.action.QuestAction;
 import net.ledok.npcsld.dialog.action.QuestDeliverAction;
 import net.ledok.npcsld.dialog.action.ReputationAction;
@@ -16,7 +17,9 @@ import net.ledok.npcsld.dialog.condition.TalkedAgainCondition;
 import net.ledok.npcsld.dialog.condition.TalkingCondition;
 import net.ledok.npcsld.dialog.condition.WaitOnlyCondition;
 import net.ledok.npcsld.dialog.node.ActionNode;
+import net.ledok.npcsld.dialog.node.BubbleNode;
 import net.ledok.npcsld.dialog.node.ConditionNode;
+import net.ledok.npcsld.dialog.node.DialogNode;
 import net.ledok.npcsld.dialog.node.GraphNode;
 import net.ledok.npcsld.dialog.node.GroupNode;
 import net.ledok.npcsld.dialog.node.QuestEndNode;
@@ -29,12 +32,14 @@ import net.ledok.npcsld.reputation.ReputationManager;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 
 /** What can be wrong with quests: node by node for the validator, and all together for whoever wants to be sure. */
 public final class QuestChecks {
@@ -57,6 +62,8 @@ public final class QuestChecks {
             case QuestStartNode s -> {
                 if (s.about().title().getString().isBlank()) out.accept(Severity.WARNING, "the quest has no title — the journal will show its id");
                 s.rules().requires().forEach(c -> outside(c, "'requires'", out));
+                List<String> circle = circle(s.quest(), quest -> quest.equals(s.quest()) ? s : start(g, quest));
+                if (!circle.isEmpty()) out.accept(Severity.ERROR, waitsForItself(circle));
                 stage(g, n, s.stage(), out);
                 if (g.outgoing(n.id(), QuestStartNode.FAILED_PORT).isEmpty() && s.rules().timeLimit() > 0 && s.rules().retryAfter() < 0) {
                     out.accept(Severity.WARNING, "running out of time ends the quest for good: give 'failed' something to say, or allow a retry");
@@ -70,6 +77,15 @@ public final class QuestChecks {
                 e.ending().recipient().flatMap(QuestTarget::problem).ifPresent(p -> out.accept(Severity.ERROR, "'recipient' " + p));
                 if (e.ending().needsReady() && g.outgoing(n.id(), QuestEndNode.NOT_READY).isEmpty()) {
                     out.accept(Severity.WARNING, "'not_ready' is not wired — the conversation just ends for a player who is not done yet");
+                }
+                String line = null;
+                for (GraphNode at : plainWay(g, n.id(), PortDef.NEXT)) {
+                    if (at instanceof DialogNode && line == null) line = at.id();
+                    if (line != null && at instanceof ActionNode a && gives(a)) {
+                        out.accept(Severity.WARNING, "the rewards in '" + at.id() + "' come after the line '" + line
+                                + "' — a player who closes that line goes without them; give first, talk after");
+                        break;
+                    }
                 }
             }
             case QuestFailNode f -> {}
@@ -102,6 +118,9 @@ public final class QuestChecks {
         if (stage.objectives().isEmpty() && !g.outgoing(n.id(), QuestNode.ADVANCED).isEmpty()) {
             out.accept(Severity.WARNING, "'advanced' is wired but there are no objectives — the quest moves on at once");
         }
+        if (n instanceof QuestNode q && idle(stage) && comesBack(g, q)) {
+            out.accept(Severity.ERROR, "'advanced' leads back to this step past others with nothing to do — the quest would go round for ever; give one of them an objective");
+        }
         Set<String> ids = new LinkedHashSet<>();
         for (int i = 0; i < stage.objectives().size(); i++) {
             QuestObjective o = stage.objectives().get(i);
@@ -127,6 +146,82 @@ public final class QuestChecks {
         }
     }
 
+    /** Nothing in it has to be done. */
+    private static boolean idle(QuestStage stage) { return stage.objectives().stream().allMatch(QuestObjective::optional); }
+
+    /** The nodes one after another from a port, as long as there is but one way: through lines, actions and quest steps. */
+    private static List<GraphNode> plainWay(DialogGraph g, String from, String port) {
+        List<GraphNode> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        GraphNode at = g.next(from, port).map(g::node).orElse(null);
+        while (at != null && seen.add(at.id())) {
+            out.add(at);
+            if (!(at instanceof ActionNode || at instanceof DialogNode || at instanceof BubbleNode || at instanceof QuestStepNode)) break;
+            at = g.next(at.id(), PortDef.NEXT).map(g::node).orElse(null);
+        }
+        return out;
+    }
+
+    private static boolean gives(ActionNode a) {
+        List<net.minecraft.world.item.ItemStack> items = new ArrayList<>();
+        List<net.minecraft.network.chat.Component> notes = new ArrayList<>();
+        a.actions().forEach(x -> x.describeReward(items, notes));
+        return !items.isEmpty() || !notes.isEmpty();
+    }
+
+    /** Whether steps that ask for nothing send the player round to the one they started from. */
+    private static boolean comesBack(DialogGraph g, QuestNode from) {
+        Set<String> seen = new HashSet<>();
+        QuestNode at = from;
+        while (at != null && seen.add(at.id())) {
+            QuestStepNode next = null;
+            for (GraphNode n : plainWay(g, at.id(), QuestNode.ADVANCED)) {
+                if (n instanceof DialogNode) break; // it waits to be read
+                if (n instanceof QuestStepNode s && s.quest().equals(from.quest()) && (s.back() || s.step() > number(at))) {
+                    next = s;
+                    break;
+                }
+            }
+            if (next == null || !idle(next.stage())) return false;
+            if (next == from) return true;
+            at = next;
+        }
+        return false;
+    }
+
+    private static int number(QuestNode n) { return n instanceof QuestStepNode s ? s.step() : QuestNode.FIRST_STEP; }
+
+    private static QuestStartNode start(DialogGraph g, String quest) {
+        for (GraphNode n : g.nodes().values()) if (n instanceof QuestStartNode s && s.quest().equals(quest)) return s;
+        return null;
+    }
+
+    /**
+     * The quests that ask one another in {@code requires} whether they can be taken, from this one round to itself; empty
+     * when they don't.
+     */
+    static List<String> circle(String quest, Function<String, QuestStartNode> starts) {
+        List<String> way = new ArrayList<>();
+        return asks(quest, quest, starts, way, new HashSet<>()) ? way : List.of();
+    }
+
+    private static boolean asks(String quest, String sought, Function<String, QuestStartNode> starts, List<String> way, Set<String> seen) {
+        QuestStartNode s = starts.apply(quest);
+        if (s == null || !seen.add(quest)) return false;
+        way.add(quest);
+        for (Condition c : s.rules().requires()) {
+            if (!(c instanceof QuestCondition q) || q.state() != QuestCondition.State.AVAILABLE && q.state() != QuestCondition.State.LOCKED) continue;
+            if (q.quest().equals(sought) || asks(q.quest(), sought, starts, way, seen)) return true;
+        }
+        way.remove(way.size() - 1);
+        return false;
+    }
+
+    static String waitsForItself(List<String> circle) {
+        return "'requires' asks " + (circle.size() == 1 ? "the quest itself" : "round in a circle (" + String.join(" → ", circle) + " → " + circle.get(0) + ")")
+                + " whether it can be taken, so there is no answer";
+    }
+
     private static void outside(Condition c, String where, BiConsumer<Severity, String> out) {
         if (c instanceof QuestCounter) out.accept(Severity.WARNING, "this condition is counted by quest objectives — in " + where + " it is always false");
     }
@@ -141,9 +236,18 @@ public final class QuestChecks {
     }
 
     /** Everything known to be wrong with quests, for the command and the editor's overview. */
-    public static List<String> all() {
-        List<String> out = new ArrayList<>(QuestIndex.get().problems());
+    public static List<String> all(net.minecraft.server.MinecraftServer server) {
+        List<String> out = new ArrayList<>();
+        QuestSettings.problem().ifPresent(out::add);
+        out.addAll(QuestIndex.get().problems());
         out.addAll(references());
+        for (QuestIndex.Quest q : QuestIndex.get().quests().values()) {
+            boolean asks = java.util.stream.Stream.concat(q.rules().requires().stream(), q.steps().values().stream().flatMap(s -> s.stage().objectives().stream()).map(QuestObjective::condition))
+                    .anyMatch(c -> c instanceof ReputationCondition r && r.reputation().isEmpty());
+            if (asks && QuestPlaces.reputation(server, q, null).isEmpty()) {
+                out.add(q.id() + ": asks for a reputation without naming it, and no NPC who gives the quest has one");
+            }
+        }
         return out;
     }
 

@@ -531,17 +531,18 @@ The [quests](#quests) you make in dialogs appear here by themselves, and mods th
 can show them too (see [`API.md`](API.md)). On a server with neither, nothing below appears on anyone's screen
 and the key does nothing.
 
-**J** opens the journal: quests by category on the left, those waiting for their reward first, and the chosen one in full
+`/npcs_ld journal` opens the journal, for every player, and so does a key of their choice: *Quest journal* under
+Controls ▸ NPCs_LD, unbound at first like the mod's other keys. It shows quests by category on the left, those waiting for their reward first, and the chosen one in full
 on the right — who gave it and how far away they are, what is left to do, the story, the rewards. Completed
 and failed quests move to a tab of their own. A long list gets a search field. The same key or Esc closes it.
 
 A quest that has been taken also stands in the **quest list** at the edge of the screen, with its counters and, once it
 is done, the way back: a distance and an arrow. Three show at a time unless the player
 sets another number; the last line says how many more wait in the journal. Untick **Show on the screen** in the journal, or click the eye beside a quest there, to take it off the list;
-**Only this one** takes off all the others. Press **Shift + J** to hide or show the whole list. The gear in the journal opens its settings with a live preview:
+**Only this one** takes off all the others. A second key, *Hide / show the quest list*, does that with the whole list. The gear in the journal opens its settings with a live preview:
 when the list shows (always, only for a while after something changes, or never), its side, height, size and background.
 The list never takes clicks, keeps clear of the chat by saying less when there is little room, and steps aside for
-dialogs, other screens and F1. The choices are the player's own and live in `config/npcs_ld/journal.json`.
+dialogs, the open chat, other screens and F1. The choices are the player's own and live in `config/npcs_ld/journal.json`.
 
 **The map** is there as soon as quests come after one another. On the left stand its branches, one for each
 NPC who gives quests, with how many are done; the map shows the chosen one. Quests of other branches that lead

@@ -23,7 +23,6 @@ import net.ledok.npcsld.reputation.ReputationManager;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 
-import java.nio.charset.StandardCharsets;
 
 /**
  * Answers what the editor asks about quests and reputation. Subjects:
@@ -53,7 +52,7 @@ public final class QuestEditorServer {
 
     /** Have the player's client open the overview. */
     public static void open(ServerPlayer player) {
-        DialogNetwork.INSTANCE.sendToPlayer(player, new QuestEditorPayloads.Answer("open", "{}"));
+        DialogNetwork.INSTANCE.sendToPlayer(player, new QuestEditorPayloads.Answer("open", "{}", true, true));
     }
 
     private static void answer(ServerPlayer player, QuestEditorPayloads.Ask ask) throws Exception {
@@ -109,12 +108,9 @@ public final class QuestEditorServer {
     }
 
     private static void send(ServerPlayer player, String what, JsonElement json) {
-        String s = json.toString();
-        if (s.getBytes(StandardCharsets.UTF_8).length > QuestEditorPayloads.MAX_JSON) {
-            message(player, false, "npcs_ld.editor.quests.too_much", what);
-            return;
+        for (QuestEditorPayloads.Answer part : QuestEditorPayloads.Answer.parts(what, json.toString(), QuestEditorPayloads.MAX_PART)) {
+            DialogNetwork.INSTANCE.sendToPlayer(player, part);
         }
-        DialogNetwork.INSTANCE.sendToPlayer(player, new QuestEditorPayloads.Answer(what, s));
     }
 
     private static void message(ServerPlayer player, boolean ok, String key, String arg) {
@@ -122,7 +118,7 @@ public final class QuestEditorServer {
         o.addProperty("ok", ok);
         o.addProperty("key", key);
         o.addProperty("arg", arg);
-        DialogNetwork.INSTANCE.sendToPlayer(player, new QuestEditorPayloads.Answer("message", o.toString()));
+        DialogNetwork.INSTANCE.sendToPlayer(player, new QuestEditorPayloads.Answer("message", o.toString(), true, true));
     }
 
     // ---------------------------------------------------------------- the subjects
@@ -188,7 +184,7 @@ public final class QuestEditorServer {
             all.add(q.id(), o);
         }
         JsonArray problems = new JsonArray();
-        QuestChecks.all().forEach(problems::add);
+        QuestChecks.all(player.server).forEach(problems::add);
         JsonObject out = new JsonObject();
         out.add("quests", all);
         out.add("problems", problems);
@@ -211,6 +207,7 @@ public final class QuestEditorServer {
         if (q == null || q.start() == null) { message(player, false, "npcs_ld.editor.quests.unknown", quest); return; }
         ResourceLocation dialog = q.startRef().graph();
         if (!EditorServer.isWritable(dialog)) { message(player, false, "npcs_ld.editor.quests.read_only", dialog.toString()); return; }
+        if (DialogManager.get().isDamaged(dialog)) { message(player, false, "npcs_ld.editor.quests.damaged", dialog.toString()); return; }
         for (String other : after) {
             if (other.equals(quest) || !q.rules().after().contains(other) && QuestIndex.get().comesAfter(other, quest)) {
                 message(player, false, "npcs_ld.editor.quests.circle", q.label());

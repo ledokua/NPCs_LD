@@ -5,6 +5,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.dialog.PlayerFlagsData;
 import net.ledok.npcsld.dialog.condition.Condition;
+import net.ledok.npcsld.dialog.condition.UnreadableCondition;
 import net.ledok.npcsld.npc.NpcData;
 import net.ledok.npcsld.dialog.runtime.AmbientContext;
 import net.ledok.npcsld.npc.NpcEntity;
@@ -16,8 +17,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.jetbrains.annotations.Nullable;
 
@@ -43,7 +46,7 @@ public final class Placements extends SavedData {
                 ResourceLocation.CODEC.optionalFieldOf("dialog").forGetter(Placement::dialog),
                 ResourceLocation.CODEC.optionalFieldOf("reputation").forGetter(Placement::reputation),
                 GlobalPos.CODEC.fieldOf("at").forGetter(Placement::at),
-                Condition.CODEC.listOf().lenientOptionalFieldOf("visible_when", List.of()).forGetter(Placement::visibleWhen)
+                UnreadableCondition.KEEPING.listOf().lenientOptionalFieldOf("visible_when", List.of()).forGetter(Placement::visibleWhen)
         ).apply(i, Placement::new));
     }
 
@@ -90,25 +93,44 @@ public final class Placements extends SavedData {
         if (npcs.remove(npc) != null) setDirty();
     }
 
+    /**
+     * Now and then: an NPC that is not where it was last seen, though all that lives there is loaded, went away without a
+     * word — its region was deleted, or put back from a backup. One that only moved is seen again wherever it is.
+     */
+    void forgetLost(MinecraftServer server) {
+        boolean lost = npcs.entrySet().removeIf(e -> {
+            ServerLevel level = server.getLevel(e.getValue().at().dimension());
+            if (level == null || !level.areEntitiesLoaded(ChunkPos.asLong(e.getValue().at().pos()))) return false;
+            for (ServerLevel l : server.getAllLevels()) if (l.getEntity(e.getKey()) != null) return false;
+            return true;
+        });
+        if (lost) setDirty();
+    }
+
     public Map<UUID, Placement> all() { return Collections.unmodifiableMap(npcs); }
     public @Nullable Placement of(UUID npc) { return npcs.get(npc); }
 
     /** Whether this player may see an NPC: what it asks for holds, or it asks for nothing. An unknown one is simply there. */
     public static boolean visible(List<Condition> when, ServerPlayer player, @Nullable Entity npc) {
+        return when.isEmpty() || visible(when, new AmbientContext(player, npc));
+    }
+
+    private static boolean visible(List<Condition> when, AmbientContext ctx) {
+        ServerPlayer player = ctx.player();
         if (when.isEmpty() || !QuestSettings.get().npcVisibility()) return true;
         if (player.isCreative() && player.hasPermissions(2)) return true; // whoever builds has to find it
-        AmbientContext ctx = new AmbientContext(player, npc);
         try {
             return when.stream().allMatch(c -> c.test(ctx));
         } catch (RuntimeException e) {
-            NpcsLd.LOGGER.error("visible_when of {} failed", npc, e);
+            NpcsLd.LOGGER.error("visible_when of {} failed", ctx.npc(), e);
             return true;
         }
     }
 
     public boolean visible(UUID npc, ServerPlayer player) {
         Placement p = npcs.get(npc);
-        return p == null || visible(p.visibleWhen, player, player.serverLevel().getEntity(npc));
+        // Its own reputation is remembered with it, for when it is not loaded and can't be asked.
+        return p == null || visible(p.visibleWhen, new AmbientContext(player, player.serverLevel().getEntity(npc), p::reputation));
     }
 
     /** The NPCs that speak one of these dialogs, in the order they were first seen. */

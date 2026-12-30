@@ -68,6 +68,8 @@ public final class NpcsLdFabricClient implements ClientModInitializer {
                 (payload, context) -> ClientDialogState.handleWaitProgress(payload));
         ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.JournalPayloads.Entries.TYPE,
                 (payload, context) -> net.ledok.npcsld.client.quest.ClientJournal.handle(payload));
+        ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.JournalPayloads.Open.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.quest.JournalKeys.open());
         ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.JournalPayloads.Notice.TYPE,
                 (payload, context) -> net.ledok.npcsld.client.quest.QuestNotices.handle(payload));
         ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.ReputationPayloads.Standings.TYPE,

@@ -10,6 +10,7 @@ import net.ledok.npcsld.dialog.condition.CountingCondition;
 import net.ledok.npcsld.dialog.condition.FlagCondition;
 import net.ledok.npcsld.dialog.condition.ItemCondition;
 import net.ledok.npcsld.dialog.condition.QuestCondition;
+import net.ledok.npcsld.dialog.condition.WaitOnlyCondition;
 import net.ledok.npcsld.dialog.node.QuestEndNode;
 import net.ledok.npcsld.dialog.node.QuestFailNode;
 import net.ledok.npcsld.dialog.node.QuestNode;
@@ -28,7 +29,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -52,13 +56,17 @@ public final class QuestEngine {
         return PlayerFlagsData.get(player.server).forPlayer(player.getUUID());
     }
 
-    static DialogContext context(ServerPlayer player) { return new AmbientContext(player, null); }
+    /** What a quest's own conditions are asked in: nobody is talking, but "the NPC's reputation" is that of whoever gives it. */
+    private static DialogContext context(ServerPlayer player, Quest q, @Nullable UUID giver) {
+        return new AmbientContext(player, null, () -> QuestPlaces.reputation(player.server, q, giver));
+    }
 
     /** The step the flag says, 0 when the quest is not under way. A flag that is no number was not set by a quest. */
     private static int flagStep(ServerPlayer player, String quest) {
-        String v = flags(player).get(quest).orElse("");
+        String v = flags(player).get(quest).orElse("").trim();
+        if (v.isEmpty() || !Character.isDigit(v.charAt(0))) return 0; // most quests, most of the time
         try {
-            double n = Double.parseDouble(v.trim());
+            double n = Double.parseDouble(v);
             return n >= QuestNode.FIRST_STEP && n <= QuestNode.MAX_STEP ? (int) n : 0;
         } catch (NumberFormatException e) {
             return 0;
@@ -78,8 +86,14 @@ public final class QuestEngine {
         return PlayerQuests.get(player.server).of(player.getUUID(), quest);
     }
 
+    /** The quests whose {@code requires} are being asked just now. */
+    private static final Set<String> ASKING = new HashSet<>();
+
     /** Whether the player could take it this moment. */
-    public static boolean available(ServerPlayer player, Quest q) {
+    public static boolean available(ServerPlayer player, Quest q) { return available(player, q, null); }
+
+    /** @param giver the NPC it would be from; null for whichever has it */
+    private static boolean available(ServerPlayer player, Quest q, @Nullable UUID giver) {
         if (!QuestSettings.get().quests() || q.start() == null || active(player, q.id())) return false;
         QuestStartNode.Rules rules = q.rules();
         Progress p = progress(player, q.id());
@@ -93,16 +107,25 @@ public final class QuestEngine {
         if (QuestSettings.get().rules().closes()) {
             for (String other : QuestIndex.get().closedBy(q.id())) if (active(player, other) || completed(player, other)) return false;
         }
-        DialogContext ctx = context(player);
-        for (Condition c : rules.requires()) if (!c.test(ctx)) return false;
-        return true;
+        if (rules.requires().isEmpty()) return true;
+        if (!ASKING.add(q.id())) return false; // it waits for itself, by way of other quests: the checks name it
+        try {
+            DialogContext ctx = context(player, q, giver);
+            for (Condition c : rules.requires()) if (!c.test(ctx)) return false;
+            return true;
+        } finally {
+            ASKING.remove(q.id());
+        }
     }
 
-    /** Whether it can be handed in somewhere: the step is done, nothing follows by itself, and an ending is in reach. */
+    /**
+     * Whether it can be handed in somewhere: the step is done, an ending is in reach, and what follows by itself, if
+     * anything, has been followed and left the quest where it is.
+     */
     public static boolean ready(ServerPlayer player, Quest q) {
         Progress p = progress(player, q.id());
         Step step = q.step(flagStep(player, q.id()));
-        return p != null && step != null && !step.advances() && fulfilled(p, step)
+        return p != null && step != null && (!step.advances() || p.moved) && fulfilled(p, step)
                 && q.ends().stream().anyMatch(e -> e.from() <= step.number());
     }
 
@@ -120,7 +143,7 @@ public final class QuestEngine {
             case ACTIVE -> active(player, c.quest());
             case READY -> {
                 if (q == null || !active(player, c.quest())) yield false;
-                look(player, q, 0); // what was picked up a moment ago counts in this very conversation
+                sync(player, q, 0); // what was picked up a moment ago counts in this very conversation
                 yield ready(player, q);
             }
             case COMPLETED -> completed(player, c.quest());
@@ -142,13 +165,20 @@ public final class QuestEngine {
     /** True when the player has the quest now, whether from this moment or from before. */
     public static boolean take(ServerPlayer player, Quest q, @Nullable UUID giver) {
         if (active(player, q.id())) return true;
-        if (!available(player, q)) return false;
+        if (!available(player, q, giver)) return false;
         begin(player, q, giver);
         return true;
     }
 
     /** Taken without asking whether it may be: for the maker's tests. */
     public static void begin(ServerPlayer player, Quest q, @Nullable UUID giver) {
+        put(player, q, giver);
+        look(player, q, 0);
+        QuestFeed.refresh(player);
+    }
+
+    /** Into its first step, and no further yet: whoever listens hears of the taking before anything that comes of it. */
+    private static void put(ServerPlayer player, Quest q, @Nullable UUID giver) {
         if (QuestSettings.get().rules().closes()) {
             for (String other : QuestIndex.get().closedBy(q.id())) if (active(player, other)) fail(player, other, CLOSED);
         }
@@ -161,9 +191,8 @@ public final class QuestEngine {
         p.giver = giver != null ? giver : q.startRef() == null ? null
                 : QuestPlaces.nearest(player, QuestPlaces.speakers(player.server, q.startRef().graph())).orElse(null);
         flags(player).set(q.id(), String.valueOf(QuestNode.FIRST_STEP));
-        look(player, q, 0);
+        sync(player, q, 0);
         QuestEvents.fire(player, q.id(), QuestEvents.What.TAKEN, String.valueOf(QuestNode.FIRST_STEP));
-        QuestFeed.refresh(player);
     }
 
     /** A quest_step node was reached. */
@@ -177,10 +206,11 @@ public final class QuestEngine {
     /** Put a quest under way at a step, whichever it was at; one without such a step is left alone. */
     public static boolean setStep(ServerPlayer player, Quest q, int step) {
         if (q.step(step) == null) return false;
-        if (!active(player, q.id())) begin(player, q, null);
+        if (!active(player, q.id())) put(player, q, null);
         flags(player).set(q.id(), String.valueOf(step));
-        look(player, q, 0);
+        sync(player, q, 0);
         QuestEvents.fire(player, q.id(), QuestEvents.What.STEP, String.valueOf(step));
+        look(player, q, 0);
         QuestFeed.refresh(player);
         return true;
     }
@@ -198,18 +228,19 @@ public final class QuestEngine {
     public static Finish finish(ServerPlayer player, QuestEndNode node) {
         Quest q = QuestIndex.get().quest(node.quest());
         if (q == null || !QuestSettings.get().quests() || !active(player, q.id())) return Finish.NOT_TAKEN;
-        if (node.ending().takeItems()) deliver(player, q.id());
-        look(player, q, 0);
+        // Only counted, never sent on its way: this is the way.
+        sync(player, q, 0);
         Step step = q.step(flagStep(player, q.id()));
         Progress p = progress(player, q.id());
+        if (node.ending().takeItems() && step != null && p != null && give(player, step, p) > 0) sync(player, q, 0);
         if (node.ending().needsReady()) {
             int from = node.ending().fromStep().orElse(q.lastStep());
-            if (step == null || p == null || step.advances() || step.number() < from || !fulfilled(p, step)) return Finish.NOT_READY;
+            if (step == null || p == null || step.number() < from || !fulfilled(p, step)) return Finish.NOT_READY;
         }
         if (node.ending().takeItems() && step != null && p != null) {
-            for (int i = 0; i < p.met.length && i < step.stage().objectives().size(); i++) {
+            for (int i : step.stage().paid(p.met)) {
                 QuestObjective o = step.stage().objectives().get(i);
-                if (p.met[i] && !o.handIn() && o.condition() instanceof ItemCondition c) QuestItems.take(player, c, c.count());
+                if (!o.handIn() && o.condition() instanceof ItemCondition c) QuestItems.take(player, c, c.count());
             }
         }
         complete(player, q, node);
@@ -263,8 +294,10 @@ public final class QuestEngine {
 
     /** As if the player had never heard of it. */
     public static void forget(ServerPlayer player, String quest) {
+        boolean known = flags(player).get(quest).isPresent() || progress(player, quest) != null;
         flags(player).clear(quest);
         PlayerQuests.get(player.server).forget(player.getUUID(), quest);
+        if (known) QuestEvents.fire(player, quest, QuestEvents.What.FORGOTTEN, "");
         QuestFeed.refresh(player);
     }
 
@@ -272,24 +305,55 @@ public final class QuestEngine {
     public static int deliver(ServerPlayer player, String quest) {
         Quest q = QuestIndex.get().quest(quest);
         if (q == null || !QuestSettings.get().quests() || !active(player, quest)) return 0;
-        look(player, q, 0);
+        sync(player, q, 0);
         Step step = q.step(flagStep(player, quest));
         Progress p = progress(player, quest);
-        if (step == null || p == null) return 0;
-        int given = 0;
-        for (int i = 0; i < p.counts.length; i++) {
-            QuestObjective o = step.stage().objectives().get(i);
-            if (!o.handIn() || !(o.condition() instanceof ItemCondition c) || !step.stage().open(i, p.met)) continue;
-            int n = QuestItems.take(player, c, (int) Math.max(0, c.count() - p.counts[i]));
-            p.counts[i] += n;
-            given += n;
-        }
+        int given = step == null || p == null ? 0 : give(player, step, p);
         if (given > 0) {
-            PlayerQuests.get(player.server).setDirty();
             look(player, q, 0);
             QuestFeed.refresh(player);
         }
         return given;
+    }
+
+    private static int give(ServerPlayer player, Step step, Progress p) {
+        QuestStage stage = step.stage();
+        int only = stage.mode() == QuestStage.Mode.ANY ? whichToGive(player, stage, p) : -1;
+        int given = 0;
+        for (int i = 0; i < p.counts.length; i++) {
+            QuestObjective o = stage.objectives().get(i);
+            if (!o.handIn() || !(o.condition() instanceof ItemCondition c) || !stage.open(i, p.met)) continue;
+            if (stage.mode() == QuestStage.Mode.ANY && !o.optional() && i != only) continue; // one is enough, so one is taken
+            int n = QuestItems.take(player, c, (int) Math.max(0, c.count() - p.counts[i]));
+            p.counts[i] += n;
+            given += n;
+        }
+        if (given > 0) PlayerQuests.get(player.server).setDirty();
+        return given;
+    }
+
+    /**
+     * Of a step's objectives of which one is enough, the {@code hand_in} one the player's things go to: one they can finish
+     * now, else the one furthest along. -1 when nothing needs to be given any more.
+     */
+    private static int whichToGive(ServerPlayer player, QuestStage stage, Progress p) {
+        int best = -1;
+        double most = 0;
+        for (int i = 0; i < p.counts.length; i++) {
+            QuestObjective o = stage.objectives().get(i);
+            if (o.optional()) continue;
+            if (!o.handIn() || !(o.condition() instanceof ItemCondition c)) {
+                if (p.met[i]) return -1;
+                continue;
+            }
+            if (p.counts[i] >= c.count()) return -1;
+            double share = Math.min(1, (p.counts[i] + QuestItems.count(player, c)) / (double) c.count());
+            if (share > most) {
+                most = share;
+                best = i;
+            }
+        }
+        return best;
     }
 
     // ---------------------------------------------------------------- objectives
@@ -329,11 +393,10 @@ public final class QuestEngine {
         Entity by = source.getEntity() instanceof ServerPlayer ? source.getEntity() : victim.getKillCredit();
         if (by instanceof ServerPlayer killer && killer != victim) {
             int share = QuestSettings.get().shareKills();
-            for (ServerPlayer p : killer.serverLevel().players()) {
-                if (p == killer || share > 0 && !p.isSpectator() && p.distanceToSqr(killer) <= (double) share * share) {
-                    happened(p, (c, n) -> c.killed(p, victim, source, n));
-                }
-            }
+            // All of them first: what a kill sets off may take a player, or the killer, out of this world.
+            List<ServerPlayer> there = killer.serverLevel().players().stream().filter(p -> p == killer
+                    || share > 0 && !p.isSpectator() && p.distanceToSqr(killer) <= (double) share * share).toList();
+            for (ServerPlayer p : there) happened(p, (c, n) -> c.killed(p, victim, source, n));
         }
         if (victim instanceof ServerPlayer player) {
             happened(player, (c, n) -> c.died(n));
@@ -343,11 +406,8 @@ public final class QuestEngine {
         }
     }
 
-    /**
-     * See how one quest of the player stands: bring the record in line with the flag, count, and go on when the step is done.
-     * Returns whether anything a player could notice changed.
-     */
-    private static boolean look(ServerPlayer player, Quest q, int ticks) {
+    /** Bring the record in line with the flag, and count. Nothing comes of it yet, so it may be asked for at any moment. */
+    private static boolean sync(ServerPlayer player, Quest q, int ticks) {
         int at = flagStep(player, q.id());
         PlayerQuests data = PlayerQuests.get(player.server);
         Progress p = data.of(player.getUUID(), q.id());
@@ -369,12 +429,39 @@ public final class QuestEngine {
             p.size(n, false);
         }
         if (ticks > 0) p.played += ticks;
-        if (step != null) changed |= count(player, step, p, ticks);
+        if (step != null) changed |= count(player, q, step, p, ticks);
         if (changed || ticks > 0) data.setDirty();
+        return changed;
+    }
+
+    /** So many steps with nothing to do in them, one out of the other, are a circle. */
+    private static final int MAX_AT_ONCE = 64;
+    private static int atOnce;
+
+    /**
+     * See how one quest of the player stands, and go on when the step is done or fail it when its time is over. Returns
+     * whether anything a player could notice changed.
+     */
+    private static boolean look(ServerPlayer player, Quest q, int ticks) {
+        boolean changed = sync(player, q, ticks);
+        int at = flagStep(player, q.id());
+        Progress p = at == 0 ? null : progress(player, q.id());
+        if (p == null) return changed;
+        Step step = q.step(at);
         int limit = QuestSettings.get().rules().timeLimits() ? q.rules().timeLimit() : 0;
         if (step != null && !p.moved && step.advances() && fulfilled(p, step)) {
             p.moved = true;
-            DialogSessions.background(player, p.giver, step.ref(), QuestNode.ADVANCED, q.id() + "@" + at);
+            PlayerQuests.get(player.server).setDirty();
+            if (atOnce >= MAX_AT_ONCE) {
+                NpcsLd.LOGGER.error("Quest {} goes round in a circle with nothing to do in it; {} stays at {}", q.id(), player.getGameProfile().getName(), step.ref());
+                return true;
+            }
+            atOnce++;
+            try {
+                DialogSessions.background(player, p.giver, step.ref(), QuestNode.ADVANCED, q.id() + "@" + at);
+            } finally {
+                atOnce--;
+            }
             return true;
         }
         if (limit > 0 && p.played >= limit * 20L) {
@@ -384,8 +471,22 @@ public final class QuestEngine {
         return changed;
     }
 
-    private static boolean count(ServerPlayer player, Step step, Progress p, int ticks) {
-        DialogContext ctx = context(player);
+    /**
+     * The walk a finished step sent the player on is gone before it came to its end: the dialog changed under it, or an
+     * operator cleared it away. It is walked again, or the quest would stand still for good.
+     *
+     * @param errand {@code <quest>@<step>}
+     */
+    public static void walkLost(ServerPlayer player, String errand) {
+        String quest = errand.substring(0, errand.lastIndexOf('@'));
+        Progress p = progress(player, quest);
+        if (p == null || !p.moved || !errand.equals(quest + "@" + flagStep(player, quest))) return;
+        p.moved = false;
+        PlayerQuests.get(player.server).setDirty();
+    }
+
+    private static boolean count(ServerPlayer player, Quest quest, Step step, Progress p, int ticks) {
+        DialogContext ctx = context(player, quest, p.giver);
         boolean changed = false;
         for (int i = 0; i < p.counts.length; i++) {
             QuestObjective o = step.stage().objectives().get(i);
@@ -407,9 +508,10 @@ public final class QuestEngine {
                     }
                     case CountingCondition counting -> {
                         long now = counting.count(ctx);
-                        // Only growth counts, and only from here on; a total that shrank was reset, by a restart or a command.
+                        // Only growth counts, only from here on, and only past the most there ever was: a total that can
+                        // fall, like the spells one carries, would otherwise be taken off and put on again.
                         if (p.seen[i] != PlayerQuests.UNSEEN && now > p.seen[i]) p.counts[i] += now - p.seen[i];
-                        p.seen[i] = now;
+                        p.seen[i] = Math.max(p.seen[i], now);
                         met = p.counts[i] >= counting.amount();
                     }
                     default -> {
@@ -421,7 +523,7 @@ public final class QuestEngine {
                 NpcsLd.LOGGER.error("Quest step {}: objective {} failed for {}", step.ref(), i + 1, player.getGameProfile().getName(), e);
                 continue;
             }
-            if (met && !p.met[i]) o.id().ifPresent(p.did::add);
+            if (met != p.met[i]) o.id().ifPresent(id -> { if (met) p.did.add(id); else p.did.remove(id); });
             changed |= p.counts[i] / unit(c) != before / unit(c) || met != p.met[i];
             p.met[i] = met;
         }
@@ -457,7 +559,8 @@ public final class QuestEngine {
 
     public static void tick(MinecraftServer server) {
         long now = server.getTickCount();
-        for (ServerPlayer player : java.util.List.copyOf(server.getPlayerList().getPlayers())) {
+        if (now % 200 == 0) Placements.get(server).forgetLost(server);
+        for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
             long turn = now + (player.getUUID().hashCode() & 0xFF); // not everybody in the same tick
             if (turn % LOOK != 0) continue;
             boolean changed = false;
@@ -468,19 +571,29 @@ public final class QuestEngine {
         }
     }
 
-    /** What was counted since the last look would be lost with the running totals. */
+    /** What was counted since the last look would be lost with the totals that are kept in memory only. */
     public static void onDisconnect(ServerPlayer player) {
         if (!QuestSettings.get().quests()) return;
         for (Quest q : QuestIndex.get().quests().values()) {
             Progress p = progress(player, q.id());
             Step step = p == null ? null : q.step(p.step);
             if (step == null || p.counts.length != step.stage().objectives().size() || p.seen.length != p.counts.length) continue;
-            if (count(player, step, p, 0)) PlayerQuests.get(player.server).setDirty();
-            java.util.Arrays.fill(p.seen, PlayerQuests.UNSEEN);
+            if (count(player, q, step, p, 0)) PlayerQuests.get(player.server).setDirty();
         }
     }
 
-    public static void onJoin(ServerPlayer player) { QuestFeed.refresh(player); }
+    public static void onJoin(ServerPlayer player) {
+        // Totals kept in memory begin at nothing after a restart, so what was seen of them means nothing any more.
+        for (Quest q : QuestIndex.get().quests().values()) {
+            Progress p = progress(player, q.id());
+            Step step = p == null ? null : q.step(p.step);
+            if (step == null) continue;
+            for (int i = 0; i < p.seen.length && i < step.stage().objectives().size(); i++) {
+                if (step.stage().objectives().get(i).condition() instanceof WaitOnlyCondition) p.seen[i] = PlayerQuests.UNSEEN;
+            }
+        }
+        QuestFeed.refresh(player);
+    }
 
     /** The name of the ending the quest was completed with, last time. */
     public static Optional<String> outcome(ServerPlayer player, String quest) {

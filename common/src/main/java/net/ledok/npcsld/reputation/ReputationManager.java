@@ -108,7 +108,7 @@ public final class ReputationManager extends SimpleJsonResourceReloadListener {
             default -> null;
         };
         if (dir == null) throw new IOException("No local folder for namespace '" + id.getNamespace() + "' (use world: or config:)");
-        return dir.resolve(id.getPath() + ".json");
+        return LocalFiles.file(dir, id.getPath());
     }
 
     /** Everything that is wrong with one, for the commands and the editor. */

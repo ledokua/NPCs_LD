@@ -261,7 +261,7 @@ A quest is the set of nodes that name the same `quest`, in any dialogs. A player
 | `consequences` | `"none"` \| `"direction"` \| `"numbers"` | no | `"direction"`: ▲/▼ without points; what players are told of a hand-in's effect on reputations before they choose |
 
 Ports: in `in`; out `next` (the player has the quest now, from this moment or before), `advanced`, `locked` (it cannot be taken), `failed` (time ran out, a death, a quest that closes it).
-`advanced` and `failed` are followed **by the quest itself**, wherever the player is and whoever they talk to. Actions there run at once; a line shows pinned and passes by itself unless the node sets its own `presentation` or has options, and waits if the player is in another conversation.
+`advanced` and `failed` are followed **by the quest itself**, wherever the player is and whoever they talk to. Actions there run at once; a line shows pinned and passes by itself unless the node sets its own `presentation` or has options, and waits if the player is in another conversation. For a dead player they wait until the respawn, so nothing is given into a grave. A walk that is lost (its node was deleted, `/npcs_ld dialog end`) is begun again.
 
 ### `npcs_ld:quest_step`
 
@@ -286,13 +286,13 @@ Does nothing for a player who does not have the quest. A step whose `advanced` i
 | `outcome` | string | no | the node's `id`; the ending's name for `quest` conditions |
 | `text` | Markdown string | no | `""`; what the journal says from then on |
 | `reputation` | map reputation id → points | no | `{}`; friends' and rivals' shares come on top |
-| `take_items` | bool | no | `true` = items the objectives asked for are taken |
+| `take_items` | bool | no | `true` = what the objectives of the step it is handed in from asked for is taken; with `mode` `"any"` that is one of them. Things an earlier step only had the player carry stay with them: let `hand_in` or the `quest_deliver` action take those |
 | `needs_ready` | bool | no | `true`; `false` ends the quest whatever is left to do |
 | `recipient` | target | no | the NPC with this dialog |
 | `listed` | bool | no | `true`; `false` keeps the journal silent about this ending |
 | `from_step` | int 1..9999 | no | the quest's last step |
 
-Ports: in `in`; out `next` (completed here and now, once — rewards belong behind it), `not_ready`. A player who does not have the quest goes no further.
+Ports: in `in`; out `next` (completed here and now, once — rewards belong behind it), `not_ready`. A player who does not have the quest goes no further. Give **before** talking: behind a line the player has to close, a reward is lost to whoever closes the conversation there (validator WARNING).
 A quest may have several endings, in the dialogs of several NPCs; the first one reached is the one. The journal reads the rewards from the `action` nodes behind `next`, through lines, up to the first fork.
 
 ### `npcs_ld:quest_fail`
@@ -402,7 +402,7 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - more than one edge on a single output or single input
 - an action needs a permission level above what can be granted
 - a wait_for with more than one client-reported condition (key / screen)
-- a bad `quest` id; a `quest_step` with step 1; an objective whose condition only works in a conversation; a target that names nothing, or several things
+- a bad `quest` id; a `quest_step` with step 1; an objective whose condition only works in a conversation; a target that names nothing, or several things; `requires` that asks whether the quest itself can be taken, straight or round through others; steps with nothing to do whose `advanced` leads round in a circle
 
 **WARNING** (never blocks):
 
@@ -410,7 +410,7 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - `auto_continue > 0` on a dialog that has `options` wired or whose `next` is unwired
 - wait_for: `success` unwired; `timeout_ticks > 0` with `timeout` unwired; no conditions
 - condition node holding a client-reported or wait-only condition (always false outside wait_for) — includes `talked_again`
-- quests: no `title`; `not_ready` unwired; `advanced` wired without objectives; only optional objectives; an objective nothing can put into words; `kill`, `hold`, `stash` or `event` outside an objective
+- quests: no `title`; `not_ready` unwired; `advanced` wired without objectives; only optional objectives; an objective nothing can put into words; `kill`, `hold`, `stash` or `event` outside an objective; rewards behind a line after `quest_end`
 - pinned lines: `options` wired; or `auto_continue` 0 and `next` leads directly to another `dialog`
 - random output wired past its `weights`
 - split with no exits wired; split with >1 exits leading straight to a `dialog`
@@ -421,7 +421,7 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - node unreachable via flow edges from any entry / passive_entry (root) or flow input pin (group). Exempt: notes, nodes whose outgoing edges carry booleans, bool pins.
 - text Markdown ([Text formatting](#text-formatting-markdown)): a color or size span never closed; a `{/}` closing nothing; a malformed `{#…}` color or `{size:…}`; a size outside 0.5–4; a heading, subtext or `{size:}` in option text, `speaker`, `progress_label` or `message.text` (drawn at normal size). Unclosed `*`/`**` markers are not reported (a literal star is normal text).
 
-`/npcs_ld quests check` and the editor's quest overview look at all dialogs together: quests nothing starts or ends, a step described twice, and names (quests, steps, endings, reputations, levels, dialogs) that do not exist.
+`/npcs_ld quests check` and the editor's quest overview look at all dialogs together: quests nothing starts or ends, a step described twice, quests of different dialogs that ask each other in `requires` whether they can be taken, a reputation asked for without a name where no NPC who gives the quest has one, a `quests.json` that can't be read, and names (quests, steps, endings, reputations, levels, dialogs) that do not exist.
 
 Not checked anywhere: unknown `style` ids (client warning at display time only).
 
@@ -460,7 +460,7 @@ Every key string is quoted exactly as the codec declares it.
 
 **Wait-For-only** (`WaitOnlyCondition`): event-fed in-memory counters; `test()` is `false` outside a wait_for (validator warns).
 
-**Parked waits persist.** A session parked in a `wait` / `wait_for` is written to `world/data/npcs_ld/parked.dat` on disconnect, server stop, `/npcs_ld dialog pause`, or when a different NPC's conversation cuts in — and re-armed on join, on `dialog continue`, or the moment the interrupting conversation ends. Records stack per player (newest resumed first, capped at 8, oldest dropped); a fresh start of a graph drops that graph's parked copies (no double-run of already-satisfied waits). Counting conditions store their *completed amount* (so "3 of 5" survives a restart clearing the in-memory tallies), the remaining `timeout_ticks` freeze while parked, and a record whose graph / group / wait node no longer exists is dropped. Nodes are found again **by id** — renaming ids in an edit orphans in-flight records.
+**Parked waits persist.** A session parked in a `wait` / `wait_for` is written to `world/data/npcs_ld/parked.dat` on disconnect, server stop, `/npcs_ld dialog pause`, or when a different NPC's conversation cuts in — and re-armed on join, on `dialog continue`, or the moment the interrupting conversation ends. Records stack per player (newest resumed first, capped at 8, oldest dropped; what a quest does by itself behind `advanced` or `failed` is kept beyond that, and saved with the world even while it is on the screen); a fresh start of a graph drops that graph's parked copies (no double-run of already-satisfied waits). Counting conditions store their *completed amount* (so "3 of 5" survives a restart clearing the in-memory tallies), the remaining `timeout_ticks` freeze while parked, and a record whose graph / group / wait node no longer exists is dropped. Nodes are found again **by id** — renaming ids in an edit orphans in-flight records.
 
 **Client-reported** (`ClientCondition`): `key`, `screen_open`, `part_shown`. Shipped to the client inside a wait_for; only one per wait_for (validator ERROR otherwise). Elsewhere always false.
 
@@ -472,7 +472,7 @@ Every key string is quoted exactly as the codec declares it.
 
 - `player_health` — `{"min": 0.0, "max": 100.0}` health as % of max, inclusive.
 - `advancement` — `{"advancement": "minecraft:story/mine_diamond"}` (required).
-- `flag` — `{"key": "bram_quest", "value": "started", "op": "equals"}`. `op`: `is_set`, `equals`, `not_equals`, `greater`, `greater_eq`, `less`, `less_eq`; default `equals` if `value` given else `is_set`. `not_equals` is true when the flag is unset.
+- `flag` — `{"key": "bram_quest", "value": "started", "op": "equals"}`. `op`: `is_set`, `equals`, `not_equals`, `greater`, `greater_eq`, `less`, `less_eq`; default `equals` if `value` given else `is_set`. `not_equals` is true when the flag is unset. For the four that compare, a `value` or flag that is `completed` is larger than any number (a quest that is over is past every step); any other word counts as 0.
 - `item` — `{"item": "minecraft:carrot", "count": 8, "match_data": false, "data": {}}`; `item` id/`#tag` required, `count` ≥1 default 1.
 - `permission` — `{"level": 2}` (0–4, required).
 - `time` — `{"from": 13000, "to": 23000}`; ints 0–23999, defaults 0 / 12000; `from > to` wraps midnight.
@@ -516,7 +516,7 @@ Every key string is quoted exactly as the codec declares it.
 - `clear_item` (alias `take_item`) — `{"item": "minecraft:carrot", "count": 8, "match_data": false, "data": {}, "to": "destroy"}`; `to`: `destroy` | `drop`.
 - `message` — `{"text": "Well **done**, {player}!", "display": "actionbar"}`; `display`: `chat` (default) | `actionbar` | `title`. Sent to the client, which resolves `{t:}` keys the server doesn't know from its own lang files (an `{item:}` in such a value becomes the item's hoverable `[Name]` there) and drops headings/sizes (normal size + WARNING).
 - `advancement` — `{"advancement": "minecraft:story/root", "revoke": false}`.
-- `flag` — `{"op": "set", "key": "bram_quest", "value": "started"}`; `op`: `set` (default), `add`, `subtract`, `clear`; `value` default `"true"`.
+- `flag` — `{"op": "set", "key": "bram_quest", "value": "started"}`; `op`: `set` (default), `add`, `subtract`, `clear`; `value` default `"true"`. `add` and `subtract` leave a flag that is `completed` or `failed` as it is.
 - `close_screen` — closes the player's current client screen, never the dialog.
 - `heal` — `{"mode": "heal", "percent": 50.0, "of": "max_hp"}`; `mode`: `heal` | `damage`; `of`: `max_hp` | `current_hp`.
 - `reputation` — `{"reputation": "world:smith", "op": "add", "amount": 25, "ties": true}`; `op`: `add` (default) | `set`; `amount` required, may be negative; without `reputation` it is the NPC's own; `ties: false` keeps friends and rivals out of it.
@@ -623,7 +623,7 @@ Equipment items (vanilla `ArmorItems`/`HandItems` NBT — presets carry only `hi
 | `hidden_equipment` | list of slots | `[]` | `head chest legs feet mainhand offhand`; `body` and unknown names are codec errors. Items stay on the entity. |
 | `mob_model` | ResourceLocation | absent | Render as this living entity type; equipment, rotation and scale carry over. |
 | `reputation` | ResourceLocation | absent | Whose regard this NPC speaks for ([Part 4](#part-4--quests-and-reputation)). Absent: conversations with it change and ask nothing of the kind by themselves. |
-| `visible_when` | list of conditions | `[]` | It is there only for players all of them hold for: the others neither see nor can click it. Operators in creative see everybody. |
+| `visible_when` | list of conditions | `[]` | It is there only for players all of them hold for: the others neither see nor can click it. Operators in creative see everybody. A condition that can't be read, because its mod is missing for instance, is not asked, is kept as it is, and works again once the mod is back. |
 
 Not in NpcData: attributes other than scale (health 20, speed 0.25, knockback resistance 1 fixed), AI, equipment items.
 
@@ -635,7 +635,7 @@ Not in NpcData: attributes other than scale (health 20, speed 0.25, knockback re
 
 `kind`: `standing` | `sitting` | `custom` (default `standing`). `rotations` (degrees), `positions` (pivot offsets in model pixels), `scales` (multipliers) are maps part → `[x,y,z]` and are **only applied when `kind` is `custom`** (kept but ignored otherwise). `hidden` applies in every kind. Parts: `head body right_arm left_arm right_leg left_leg`. Sitting baseline: `right_arm/left_arm [-36,0,0]`, `right_leg [-81,18,4.5]`, `left_leg [-81,-18,-4.5]`.
 
-## 4. Commands (all under `/npcs_ld`, whole tree requires op level 2)
+## 4. Commands (all under `/npcs_ld`; all but `journal` require op level 2)
 
 ```
 /npcs_ld npc spawn                                   default NPC 2 blocks ahead of the player, facing them
@@ -658,6 +658,7 @@ Not in NpcData: attributes other than scale (health 20, speed 0.25, knockback re
 /npcs_ld editor <id>
 /npcs_ld talk <id> [player]
 /npcs_ld flags list [player] | set <player> <key> <value…> | clear <player> <key> | reset <player>
+/npcs_ld journal                                     every player: opens their own quest journal
 /npcs_ld quests list | check | reload | info <quest> [player]
 /npcs_ld quests take|fail|forget <players> <quest>   take: whatever the quest requires
 /npcs_ld quests step <players> <quest> <step>
@@ -685,7 +686,7 @@ The quest nodes are in Part 1 §5, the conditions and actions in Part 2. A worke
 - `condition` (required) — any condition that makes sense outside a conversation (not `talking`, `talked_again`, `npc_distance`, `key`, `screen_open`, `part_shown`). Counting ones show their count, from the moment the step begins (`item` counts what the player has).
 - `text` — left out, it is made up from the condition ("Bring: 8 × Iron Ingot") in the player's language.
 - `id` — for `quest` conditions to ask after it. `optional` — not waited for. `hidden` — not listed until done.
-- `hand_in` — for `item`: given away bit by bit, with `quest_deliver` or at the end, and what was given stays given. In a step with `advanced` wired only what was given counts; in the last one, what the player carries does too.
+- `hand_in` — for `item`: given away bit by bit, with `quest_deliver` or at the end, and what was given stays given. In a step with `advanced` wired only what was given counts; in the last one, what the player carries does too. In a step of `mode` `"any"`, `quest_deliver` hands over for one objective: one the player can finish now, else the one furthest along.
 - Once done, an objective stays done, except `item` without `hand_in` and `flag`.
 
 ## 2. Target
@@ -708,7 +709,7 @@ One of: `{"x": 10.5, "y": 64, "z": -3, "dimension": "minecraft:the_nether"}` (`d
 
 ## 4. `config/npcs_ld/quests.json`
 
-The server's switches; a missing key keeps the value below, a missing file is the same as this one. The editor's **Quest settings** writes it.
+The server's switches; a missing key keeps the value below, a missing file is the same as this one. The editor's **Quest settings** writes it. A file that can't be read changes nothing: the settings from before stay, and if there are none (the server has just started) quests and reputation stand still until it is put right, so that nothing a server switched off comes on by a missing comma. Operators are told as they join. Saving from the editor or by command keeps such a file as `quests.json.broken`.
 
 ```json
 { "quests": true, "reputation": true,

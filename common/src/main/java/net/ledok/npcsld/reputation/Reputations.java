@@ -34,7 +34,7 @@ public final class Reputations {
 
     /** Whose regard a condition or an action means: the one it names, else the NPC's own. */
     public static Optional<ResourceLocation> resolve(Optional<ResourceLocation> named, DialogContext ctx) {
-        return named.or(() -> own(ctx.npc()));
+        return named.or(ctx::reputation);
     }
 
     /** The reputation an NPC belongs to, if any. */

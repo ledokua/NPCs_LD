@@ -60,6 +60,15 @@ public final class QuestPlaces {
         return Placements.get(server).speaking(QuestIndex.get().leadingTo(dialog));
     }
 
+    /** The reputation of whoever gives a quest: this NPC if it is one of those who do, else the first of them who has one. */
+    static Optional<ResourceLocation> reputation(MinecraftServer server, QuestIndex.Quest q, @Nullable UUID giver) {
+        if (q.startRef() == null) return Optional.empty();
+        Placements placements = Placements.get(server);
+        List<UUID> givers = speakers(server, q.startRef().graph());
+        if (giver != null && givers.contains(giver)) return placements.of(giver).reputation();
+        return givers.stream().flatMap(n -> placements.of(n).reputation().stream()).findFirst();
+    }
+
     /** For the journal: a target as a spot to walk to, an NPC to mark, or both. Of several NPCs, the nearest one. */
     public static Optional<JournalEntry.Place> place(ServerPlayer player, QuestTarget target) {
         if (target.isSpot()) {

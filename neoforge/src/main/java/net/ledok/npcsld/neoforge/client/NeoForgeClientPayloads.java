@@ -21,6 +21,7 @@ public final class NeoForgeClientPayloads {
     public static void closeScreen(DialogPayloads.CloseScreen p) { ClientDialogState.handleCloseScreen(); }
     public static void watchCondition(DialogPayloads.WatchCondition p) { net.ledok.npcsld.client.watch.ClientWatches.handle(p); }
     public static void journal(net.ledok.npcsld.network.JournalPayloads.Entries p) { net.ledok.npcsld.client.quest.ClientJournal.handle(p); }
+    public static void openJournal(net.ledok.npcsld.network.JournalPayloads.Open p) { net.ledok.npcsld.client.quest.JournalKeys.open(); }
     public static void questNotice(net.ledok.npcsld.network.JournalPayloads.Notice p) { net.ledok.npcsld.client.quest.QuestNotices.handle(p); }
     public static void standings(net.ledok.npcsld.network.ReputationPayloads.Standings p) { net.ledok.npcsld.client.quest.ClientStandings.handle(p); }
     public static void questEditor(net.ledok.npcsld.network.QuestEditorPayloads.Answer p) { net.ledok.npcsld.client.editor.QuestLibrary.handle(p); }

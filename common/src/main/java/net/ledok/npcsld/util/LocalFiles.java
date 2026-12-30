@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -39,6 +40,19 @@ public final class LocalFiles {
             NpcsLd.LOGGER.error("Failed to scan {}", dir, e);
         }
         return out;
+    }
+
+    /**
+     * The file {@code name} has under {@code dir}. A name comes from whoever is editing, and an id may well hold
+     * {@code ..}: one that leads out of the folder is refused.
+     */
+    public static Path file(Path dir, String name) throws IOException {
+        Path root = dir.toAbsolutePath().normalize();
+        try {
+            Path file = root.resolve(name + ".json").normalize();
+            if (file.startsWith(root)) return file;
+        } catch (InvalidPathException ignored) { /* the same answer */ }
+        throw new IOException("'" + name + "' is no name for a file under " + dir.getFileName());
     }
 
     /** Parse a hand-edited file leniently (comments, trailing commas, unquoted keys); logs and empties on failure. */

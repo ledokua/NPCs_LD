@@ -3,9 +3,11 @@ package net.ledok.npcsld.quest;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.ledok.npcsld.dialog.condition.ItemCondition;
 import net.ledok.npcsld.util.Codecs;
 import net.minecraft.network.chat.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -55,6 +57,25 @@ public record QuestStage(Component text, List<QuestObjective> objectives, Mode m
         for (int i = 0; i < done.length; i++) if (!done[i] && !objectives.get(i).optional()) return false;
         return true;
     }
+
+    /**
+     * The done objectives whose items a hand-in takes: all of them, but with {@link Mode#ANY} only one of those of which one
+     * is enough, and one that costs nothing if there is such a one.
+     */
+    public List<Integer> paid(boolean[] done) {
+        List<Integer> out = new ArrayList<>();
+        int one = -1;
+        for (int i = 0; i < done.length && i < objectives.size(); i++) {
+            if (!done[i]) continue;
+            QuestObjective o = objectives.get(i);
+            if (mode != Mode.ANY || o.optional()) out.add(i);
+            else if (one < 0 || costs(objectives.get(one)) && !costs(o)) one = i;
+        }
+        if (one >= 0) out.add(one);
+        return out;
+    }
+
+    private static boolean costs(QuestObjective o) { return !o.handIn() && o.condition() instanceof ItemCondition; }
 
     /** Whether objective {@code i} may be worked on: with {@link Mode#IN_ORDER}, not before the ones it follows. */
     public boolean open(int i, boolean[] done) {

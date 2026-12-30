@@ -474,7 +474,9 @@ public final class QuestStudioScreen extends CanvasScreen {
         }
         Runnable open = () -> {
             before.run();
-            DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.RequestOpen(dialog, parent instanceof GraphEditorScreen g ? g.npcId() : -1));
+            DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.RequestOpen(dialog,
+                    // The NPC goes with its own dialog only: saving another one must not make it speak that.
+                    parent instanceof GraphEditorScreen g && g.dialogId().equals(dialog) ? g.npcId() : -1));
         };
         if (parent instanceof GraphEditorScreen g && g.unsaved()) confirm("This leads to another dialog. Unsaved changes in " + g.dialogId() + " will be lost.", "Go anyway", open);
         else open.run();
@@ -634,7 +636,7 @@ public final class QuestStudioScreen extends CanvasScreen {
         f.toggle("quests: they can be taken and move on", s.quests(), v -> put(x -> new QuestSettings(v, x.reputation(), x.rules(), x.shown(), x.npcVisibility(), x.shareKills())));
         f.toggle("reputation", s.reputation(), v -> put(x -> new QuestSettings(x.quests(), v, x.rules(), x.shown(), x.npcVisibility(), x.shareKills())));
         f.toggle("NPCs may be there for some players only", s.npcVisibility(), v -> put(x -> new QuestSettings(x.quests(), x.reputation(), x.rules(), x.shown(), v, x.shareKills())));
-        f.number("a kill counts for players so near the killer too, in blocks (0 = each for themselves)", s.shareKills(), 0, 256,
+        f.numberWhenDone("a kill counts for players so near the killer too, in blocks (0 = each for themselves)", s.shareKills(), 0, 256,
                 v -> put(x -> new QuestSettings(x.quests(), x.reputation(), x.rules(), x.shown(), x.npcVisibility(), v)));
 
         f.heading("Rules");

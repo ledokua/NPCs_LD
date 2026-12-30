@@ -17,7 +17,9 @@ public final class QuestEvents {
         /** {@code detail} is the name of the ending. */
         COMPLETED,
         /** {@code detail} is {@code time}, {@code death}, {@code closed}, {@code told}, or the id of the quest_fail node. */
-        FAILED
+        FAILED,
+        /** An operator took it out of the player's past; {@code detail} is empty. */
+        FORGOTTEN
     }
 
     @FunctionalInterface

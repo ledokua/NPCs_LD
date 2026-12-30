@@ -103,8 +103,10 @@ public class NpcEntity extends PathfinderMob {
     private CompoundTag encode(NpcData data) {
         DataResult<Tag> r = NpcData.CODEC.encodeStart(registryAccess().createSerializationContext(NbtOps.INSTANCE), data);
         if (r.isError() && !data.visibleWhen().isEmpty()) { // one odd condition must not cost the NPC everything else
-            NpcsLd.LOGGER.warn("Dropping visible_when of NPC {}: {}", data.name().getString(), r.error().orElseThrow().message());
-            return encode(data.withVisibleWhen(java.util.List.of()));
+            var ops = registryAccess().createSerializationContext(NbtOps.INSTANCE);
+            var fit = data.visibleWhen().stream().filter(c -> net.ledok.npcsld.dialog.condition.UnreadableCondition.KEEPING.encodeStart(ops, c).isSuccess()).toList();
+            NpcsLd.LOGGER.warn("Dropping what can't be written of visible_when of NPC {}: {}", data.name().getString(), r.error().orElseThrow().message());
+            return encode(data.withVisibleWhen(fit.size() < data.visibleWhen().size() ? fit : java.util.List.of()));
         }
         return r.result().filter(t -> t instanceof CompoundTag).map(t -> (CompoundTag) t).orElseGet(CompoundTag::new);
     }
@@ -243,7 +245,7 @@ public class NpcEntity extends PathfinderMob {
         sightLimited = !data().visibleWhen().isEmpty();
         var level = (net.minecraft.server.level.ServerLevel) level();
         java.util.Set<java.util.UUID> here = new java.util.HashSet<>();
-        for (ServerPlayer p : level.players()) {
+        for (ServerPlayer p : java.util.List.copyOf(level.players())) {
             here.add(p.getUUID());
             boolean now = net.ledok.npcsld.quest.Placements.visible(data().visibleWhen(), p, this);
             var talk = DialogSessions.get(p);

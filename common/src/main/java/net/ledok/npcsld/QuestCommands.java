@@ -258,7 +258,7 @@ final class QuestCommands {
     }
 
     private static int check(CommandSourceStack src) {
-        List<String> problems = QuestChecks.all();
+        List<String> problems = QuestChecks.all(src.getServer());
         if (problems.isEmpty()) line(src, Component.translatable("npcs_ld.cmd.quests.fine", QuestIndex.get().quests().size()).withStyle(ChatFormatting.GREEN));
         problems.forEach(p -> line(src, Component.literal(p).withStyle(ChatFormatting.YELLOW)));
         return problems.isEmpty() ? 1 : 0;

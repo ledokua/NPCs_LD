@@ -77,6 +77,8 @@ public final class QuestMapView extends Widget {
     private final @Nullable String chosen;
     private final CanvasGroup world = new CanvasGroup();
     private final Map<String, CardWidget> widgets = new HashMap<>();
+    /** The part that is seen, in the map's own units. */
+    private float x0, y0, x1, y1;
     private boolean moving;
     private @Nullable String from;
     private float wireX, wireY;
@@ -141,7 +143,10 @@ public final class QuestMapView extends Widget {
     protected void draw(CanvasRenderContext ctx) {
         if (camera.zoom == 0) look();
         world.transform.translate(camera.x, camera.y).scale(camera.zoom);
-        float x0 = -camera.x / camera.zoom, y0 = -camera.y / camera.zoom, x1 = x0 + width / camera.zoom, y1 = y0 + height / camera.zoom;
+        x0 = -camera.x / camera.zoom;
+        y0 = -camera.y / camera.zoom;
+        x1 = x0 + width / camera.zoom;
+        y1 = y0 + height / camera.zoom;
         widgets.values().forEach(w -> w.visible(w.transform.x < x1 && w.transform.x + CARD_W > x0 && w.transform.y < y1 && w.transform.y + CARD_H > y0));
         ctx.pushClip(bounds());
         super.draw(ctx);
@@ -273,21 +278,33 @@ public final class QuestMapView extends Widget {
 
     /** Under the cards: from the right side of one to the left side of the next. */
     private final class Wires extends CanvasNode {
+        /** One link as it is drawn, and the room it takes. The cards stand still, so it is made once. */
+        private record Wire(List<ShapeNode> shapes, float x0, float y0, float x1, float y1) {}
+
+        private @Nullable List<Wire> wires;
+
         Wires() { pickable(false); }
 
-        @Override
-        protected void draw(CanvasRenderContext ctx) {
+        private List<Wire> wires() {
+            List<Wire> out = new ArrayList<>();
             for (Link l : links) {
                 CardWidget a = widgets.get(l.from()), b = widgets.get(l.to());
                 if (a == null || b == null) continue;
-                if (l.barred()) between(ctx, a, b);
-                else line(ctx, a.transform.x + CARD_W, a.transform.y + CARD_H / 2, b.transform.x, b.transform.y + CARD_H / 2, l.ahead() ? look.faint() : look.wire());
+                out.add(l.barred() ? between(a, b)
+                        : line(a.transform.x + CARD_W, a.transform.y + CARD_H / 2, b.transform.x, b.transform.y + CARD_H / 2, l.ahead() ? look.faint() : look.wire()));
             }
-            CardWidget a = from == null ? null : widgets.get(from);
-            if (a != null) line(ctx, a.transform.x + CARD_W, a.transform.y + CARD_H / 2, wireX, wireY, look.chosen());
+            return out;
         }
 
-        private void line(CanvasRenderContext ctx, float ax, float ay, float bx, float by, int color) {
+        @Override
+        protected void draw(CanvasRenderContext ctx) {
+            if (wires == null) wires = wires();
+            for (Wire w : wires) if (w.x0 < x1 && w.x1 > x0 && w.y0 < y1 && w.y1 > y0) w.shapes.forEach(s -> s.render(ctx));
+            CardWidget a = from == null ? null : widgets.get(from);
+            if (a != null) line(a.transform.x + CARD_W, a.transform.y + CARD_H / 2, wireX, wireY, look.chosen()).shapes.forEach(s -> s.render(ctx));
+        }
+
+        private Wire line(float ax, float ay, float bx, float by, int color) {
             Path2D p = Path2D.create().tolerance(0.5f).moveTo(ax, ay);
             float bend = Math.max(12, Math.min(28, Math.abs(bx - ax) / 2));
             if (ay == by) p.lineTo(bx, by);
@@ -296,12 +313,13 @@ public final class QuestMapView extends Widget {
                 p.cubicTo(ax + bend, ay, ax + bend - 14, by, ax + bend + 14, by);
                 p.lineTo(bx, by);
             }
-            ShapeNode.of(p).stroke(Stroke.of(color, 1.5f).cap(Stroke.Cap.ROUND)).render(ctx);
-            ShapeNode.of(Path2D.create().moveTo(bx - 5, by - 3).lineTo(bx, by).lineTo(bx - 5, by + 3)).stroke(Stroke.of(color, 1.5f)).render(ctx);
+            return new Wire(List.of(ShapeNode.of(p).stroke(Stroke.of(color, 1.5f).cap(Stroke.Cap.ROUND)),
+                    ShapeNode.of(Path2D.create().moveTo(bx - 5, by - 3).lineTo(bx, by).lineTo(bx - 5, by + 3)).stroke(Stroke.of(color, 1.5f))),
+                    Math.min(ax, bx - 5) - 2, Math.min(ay, by - 3) - 2, Math.max(ax + bend + 14, bx) + 2, Math.max(ay, by + 3) + 2);
         }
 
         /** Those that shut each other out, joined at their lower edges by dashes. */
-        private void between(CanvasRenderContext ctx, CardWidget a, CardWidget b) {
+        private Wire between(CardWidget a, CardWidget b) {
             float ax = a.transform.x + CARD_W / 2, ay = a.transform.y + CARD_H, bx = b.transform.x + CARD_W / 2, by = b.transform.y + CARD_H;
             if (Math.abs(a.transform.y - b.transform.y) >= 1) { // one above the other: from edge to facing edge
                 if (ay < by) by = b.transform.y; else ay = a.transform.y;
@@ -312,7 +330,8 @@ public final class QuestMapView extends Widget {
                 float e = Math.min(length, d + 4);
                 p.moveTo(ax + (bx - ax) * d / length, ay + (by - ay) * d / length).lineTo(ax + (bx - ax) * e / length, ay + (by - ay) * e / length);
             }
-            ShapeNode.of(p).stroke(Stroke.of(look.barred(), 1.5f)).render(ctx);
+            return new Wire(List.of(ShapeNode.of(p).stroke(Stroke.of(look.barred(), 1.5f))),
+                    Math.min(ax, bx) - 2, Math.min(ay, by) - 2, Math.max(ax, bx) + 2, Math.max(ay, by) + 2);
         }
     }
 }

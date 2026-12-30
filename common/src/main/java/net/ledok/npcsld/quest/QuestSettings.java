@@ -103,28 +103,66 @@ public record QuestSettings(boolean quests, boolean reputation, Rules rules, Sho
 
     // ---------------------------------------------------------------- the ones in force
 
+    /** Nothing moves and nobody loses anything: what a server does that can't read which mechanics it was to leave off. */
+    private static final QuestSettings STILL = new QuestSettings(false, false, Rules.ALL, Shown.ALL, true, 0);
+
     private static QuestSettings current = DEFAULT;
     private static @Nullable Path file;
+    /** The current ones were read or set, so they are worth keeping when the file breaks. */
+    private static boolean known;
+    /** Why the file could not be read, last time; null when it could. */
+    private static @Nullable String broken;
 
     public static QuestSettings get() { return current; }
 
     /** Loader glue: the server's config folder while a server runs, else null. */
     public static void setLocalPath(@Nullable Path configDir) {
         file = configDir == null ? null : configDir.resolve(NpcsLd.MOD_ID).resolve("quests.json");
+        current = DEFAULT;
+        known = false;
+        broken = null;
     }
 
-    /** Read the file again; one that is missing or broken means the usual settings. */
+    /**
+     * Read the file again. Without one the usual settings hold. One that can't be read changes nothing: the settings from
+     * before stay, and if there were none yet, quests and reputation stand still until it is put right.
+     */
     public static void reload() {
-        current = file == null || !Files.isRegularFile(file) ? DEFAULT : LocalFiles.readLenient(file)
-                .flatMap(json -> CODEC.parse(JsonOps.INSTANCE, json).resultOrPartial(err -> NpcsLd.LOGGER.error("Bad {}: {}", file, err)))
-                .orElse(DEFAULT);
+        broken = null;
+        if (file == null || !Files.isRegularFile(file)) {
+            current = DEFAULT;
+            known = file != null;
+            return;
+        }
+        QuestSettings read = LocalFiles.readLenient(file).flatMap(json -> CODEC.parse(JsonOps.INSTANCE, json).resultOrPartial(err -> broken = err).filter(s -> broken == null)).orElse(null);
+        if (read != null) {
+            current = read;
+            known = true;
+            return;
+        }
+        if (broken == null) broken = "not JSON";
+        if (!known) current = STILL;
+        NpcsLd.LOGGER.error("{} can't be read ({}). {}", file, broken, known ? "The settings from before stay in force" : "Quests and reputation stand still until it is put right");
+    }
+
+    /** What is wrong with the file, for whoever runs the server. */
+    public static Optional<String> problem() {
+        return Optional.ofNullable(broken).map(why -> "config/npcs_ld/quests.json can't be read (" + why + "); "
+                + (known ? "the settings from before stay in force" : "quests and reputation stand still until it is put right"));
     }
 
     /** Take new ones into use and write them down, every key spelled out so the file explains itself. */
     public static void save(QuestSettings settings) throws IOException {
         current = settings;
+        known = true;
         if (file == null) return;
         Files.createDirectories(file.getParent());
+        if (broken != null && Files.isRegularFile(file)) { // somebody's work, and only a comma may be missing in it
+            Path kept = file.resolveSibling("quests.json.broken");
+            Files.move(file, kept, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            NpcsLd.LOGGER.warn("The {} that could not be read is kept as {}", file.getFileName(), kept.getFileName());
+        }
+        broken = null;
         Files.writeString(file, DialogManager.GSON.toJson(full(settings)), StandardCharsets.UTF_8);
     }
 

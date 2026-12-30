@@ -22,6 +22,7 @@ import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,9 +79,17 @@ public final class QuestLibrary {
         for (String what : List.of("quests", "reputations", "npcs", "templates", "settings")) ask(what);
     }
 
+    /** Long answers come in parts; what has come of each. */
+    private static final Map<String, StringBuilder> PARTS = new HashMap<>();
+
     public static void handle(QuestEditorPayloads.Answer answer) {
         try {
-            JsonElement parsed = JsonParser.parseString(answer.json());
+            StringBuilder all = PARTS.computeIfAbsent(answer.what(), k -> new StringBuilder());
+            if (answer.first()) all.setLength(0);
+            all.append(answer.json());
+            if (!answer.last()) return;
+            PARTS.remove(answer.what());
+            JsonElement parsed = JsonParser.parseString(all.toString());
             JsonObject o = parsed.isJsonObject() ? parsed.getAsJsonObject() : new JsonObject();
             switch (answer.what()) {
                 case "quests" -> {

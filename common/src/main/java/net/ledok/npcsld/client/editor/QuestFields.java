@@ -69,9 +69,16 @@ final class QuestFields {
     // ---------------------------------------------------------------- plain rows
 
     void heading(String text) { stack.gap(2); stack.item(TextNode.of(text).color(0xFFFFD98A).shadow(true).scale(0.9f)); }
-    void label(String text) { stack.item(TextNode.of(text).color(0xFFB0B0B0).scale(0.8f).maxWidth((int) inner)); }
+    TextNode label(String text) {
+        TextNode label = TextNode.of(text).color(FormFields.LABEL).scale(0.8f).maxWidth((int) inner);
+        stack.item(label);
+        return label;
+    }
     void note(String text) { stack.item(TextNode.of(text).color(0xFF909090).scale(0.75f).maxWidth((int) inner)); }
     void warn(String text) { stack.item(TextNode.of("⚠ " + text).color(0xFFFFD166).scale(0.75f).maxWidth((int) inner)); }
+
+    /** An edit made under a key of its own; without one it is an undo step by itself. */
+    void edit(Object key, Runnable change) { if (key == null) change.run(); else typing.edit(key, change); }
 
     private TextField field(float width, String value, Consumer<String> set) {
         Object key = new Object();
@@ -90,6 +97,21 @@ final class QuestFields {
     void number(String label, int value, int min, int max, IntConsumer set) {
         text(label, String.valueOf(value), s -> set.accept(Math.max(min, Math.min(max, Parse.intOr(s, value)))))
                 .filter(s -> s.isEmpty() || s.matches("-?\\d*"));
+    }
+
+    /** The same for what applies to the whole server at once: said when the author is done typing, not digit by digit. */
+    void numberWhenDone(String label, int value, int min, int max, IntConsumer set) {
+        label(label);
+        TextField f = new TextField(inner, String.valueOf(value), null);
+        f.size(inner, 16);
+        f.filter(s -> s.isEmpty() || s.matches("-?\\d*"));
+        int[] said = { value };
+        Runnable done = () -> {
+            int now = Math.max(min, Math.min(max, Parse.intOr(f.text(), said[0])));
+            if (now != said[0]) set.accept(said[0] = now);
+        };
+        f.onSubmit(done).onFocusLost(done);
+        stack.item(f);
     }
 
     void toggle(String label, boolean value, Consumer<Boolean> set) { stack.item(Toggle.of(inner, label, value, set)); }
@@ -134,6 +156,17 @@ final class QuestFields {
         row.item(pick);
         stack.item(row);
         return f;
+    }
+
+    /** The same for what must be an id: anything else is not taken over, and the label says so in red. */
+    private void id(String label, Optional<ResourceLocation> value, List<String> options, boolean optional, Consumer<Optional<ResourceLocation>> set) {
+        TextNode name = label(label);
+        resource(null, value.map(Object::toString).orElse(""), options, s -> {
+            Optional<ResourceLocation> id = Optional.ofNullable(ResourceLocation.tryParse(s.trim())).filter(r -> !r.getPath().isEmpty());
+            boolean fine = id.isPresent() || optional && s.isBlank();
+            name.color(fine ? FormFields.LABEL : FormFields.WRONG);
+            if (fine) set.accept(id);
+        });
     }
 
     void ids(String label, List<String> value, List<String> options, Consumer<List<String>> set) {
@@ -262,8 +295,7 @@ final class QuestFields {
             attached().filter(u -> !u.toString().equals(id)).ifPresent(u ->
                     button("This NPC", () -> { put.accept(QuestTarget.npc(u).withRadius(now[0].radius())); rebuild.run(); }));
         } else if (t.dialog().isPresent()) {
-            resource(null, t.dialog().get().toString(), List.of("@dialogs"), s -> Optional.ofNullable(ResourceLocation.tryParse(s)).filter(r -> !r.getPath().isEmpty())
-                    .ifPresent(r -> put.accept(QuestTarget.speaker(r).withRadius(now[0].radius()))));
+            id("the dialog", t.dialog(), List.of("@dialogs"), false, r -> put.accept(QuestTarget.speaker(r.orElseThrow()).withRadius(now[0].radius())));
         } else {
             Stack row = Stack.horizontal().spacing(2);
             float w = (inner - 4) / 3;
@@ -280,8 +312,8 @@ final class QuestFields {
             stack.item(row);
             buttons("Where I stand", (Runnable) () -> { put.accept(here(now[0].radius())); rebuild.run(); },
                     "What I look at", (Runnable) () -> { put.accept(looked(now[0].radius())); rebuild.run(); });
-            resource("dimension (empty = overworld)", t.dimension().map(Object::toString).orElse(""), List.of("@dimensions"), s ->
-                    put.accept(QuestTarget.at(at[0], at[1], at[2], s.isBlank() ? Optional.empty() : Optional.ofNullable(ResourceLocation.tryParse(s)), now[0].radius())));
+            id("dimension (empty = overworld)", t.dimension(), List.of("@dimensions"), true, d ->
+                    put.accept(QuestTarget.at(at[0], at[1], at[2], d, now[0].radius())));
         }
         text("how near is there, in blocks", trim(t.radius()), s -> put.accept(now[0].withRadius(Math.max(0.5, Math.min(1024, Parse.doubleOr(s, now[0].radius()))))))
                 .filter(s -> s.matches("\\d*\\.?\\d*"));

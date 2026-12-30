@@ -56,7 +56,13 @@ final class ObjectiveEditor {
         canvas.showPopup(null, popup);
     }
 
-    private QuestObjective now() { return get.get().get(index); }
+    private QuestObjective last = QuestObjective.of(Forms.defaultCondition(net.ledok.npcsld.dialog.condition.ConditionTypes.FLAG));
+
+    /** The objective as it is now, or as it was last when it is no longer there. */
+    private QuestObjective now() {
+        List<QuestObjective> list = get.get();
+        return index < list.size() ? last = list.get(index) : last;
+    }
 
     private void edit(UnaryOperator<QuestObjective> change, Object key) {
         List<QuestObjective> list = new ArrayList<>(get.get());

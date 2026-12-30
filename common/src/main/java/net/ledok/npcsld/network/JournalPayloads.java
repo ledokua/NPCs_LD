@@ -35,6 +35,15 @@ public final class JournalPayloads {
         public Type<Entries> type() { return TYPE; }
     }
 
+    /** S2C: show the journal ({@code /npcs_ld journal}). */
+    public record Open() implements CustomPacketPayload {
+        public static final Type<Open> TYPE = new Type<>(NpcsLd.id("journal_open"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Open> STREAM_CODEC = StreamCodec.unit(new Open());
+
+        @Override
+        public Type<Open> type() { return TYPE; }
+    }
+
     /** S2C: a quest came to its end. @param text what came of it; may be empty */
     public record Notice(boolean completed, Component title, Component text, ItemStack icon) implements CustomPacketPayload {
         public static final Type<Notice> TYPE = new Type<>(NpcsLd.id("quest_notice"));
