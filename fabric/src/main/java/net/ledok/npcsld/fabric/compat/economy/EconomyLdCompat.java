@@ -128,6 +128,9 @@ public final class EconomyLdCompat implements NpcsLdAddon {
                 Codec.LONG.fieldOf("amount").forGetter(BalanceAction::amount)
         ).apply(i, BalanceAction::new));
         @Override public ActionType<?> type() { return BALANCE_ACTION; }
+        @Override public void describeReward(java.util.List<net.minecraft.world.item.ItemStack> items, java.util.List<net.minecraft.network.chat.Component> notes) {
+            if (op == Op.GIVE && amount > 0) notes.add(net.minecraft.network.chat.Component.translatable("npcs_ld.quest.reward.money", amount));
+        }
         @Override public void execute(DialogContext ctx) {
             ServerPlayer player = ctx.player();
             UUID uuid = player.getUUID();

@@ -48,6 +48,10 @@ public final class NodeTypes {
             PortDef.flowOutMulti(PortDef.OUT))));
     public static final NodeType<OutputPinNode> OUTPUT = register("output", new NodeType<>(OutputPinNode.CODEC, List.of(
             PortDef.flowIn(PortDef.IN))));
+    public static final NodeType<QuestStartNode> QUEST_START = register("quest_start", new NodeType<>(QuestStartNode.CODEC, QuestStartNode.PORTS));
+    public static final NodeType<QuestStepNode> QUEST_STEP = register("quest_step", new NodeType<>(QuestStepNode.CODEC, QuestStepNode.PORTS));
+    public static final NodeType<QuestEndNode> QUEST_END = register("quest_end", new NodeType<>(QuestEndNode.CODEC, QuestEndNode.PORTS));
+    public static final NodeType<QuestFailNode> QUEST_FAIL = register("quest_fail", new NodeType<>(QuestFailNode.CODEC, QuestFailNode.PORTS));
 
     private NodeTypes() {}
 

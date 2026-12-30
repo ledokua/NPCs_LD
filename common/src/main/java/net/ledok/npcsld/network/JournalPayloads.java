@@ -3,6 +3,9 @@ package net.ledok.npcsld.network;
 import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.quest.JournalEntry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -30,5 +33,16 @@ public final class JournalPayloads {
 
         @Override
         public Type<Entries> type() { return TYPE; }
+    }
+
+    /** S2C: a quest came to its end. @param text what came of it; may be empty */
+    public record Notice(boolean completed, Component title, Component text, ItemStack icon) implements CustomPacketPayload {
+        public static final Type<Notice> TYPE = new Type<>(NpcsLd.id("quest_notice"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Notice> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, Notice::completed, ComponentSerialization.TRUSTED_STREAM_CODEC, Notice::title,
+                ComponentSerialization.TRUSTED_STREAM_CODEC, Notice::text, ItemStack.OPTIONAL_STREAM_CODEC, Notice::icon, Notice::new);
+
+        @Override
+        public Type<Notice> type() { return TYPE; }
     }
 }

@@ -40,7 +40,8 @@ class ParkedSessionCodecTest {
                 List.of("group_1", "group_2"),
                 Optional.of("wait_for_3"), Optional.of("hello_2"),
                 600, List.of(3L, 0L),
-                new Vec3(12.5, 64, -7.25), Level.NETHER, true);
+                new Vec3(12.5, 64, -7.25), Level.NETHER, true,
+                Optional.of("wolves@2"), true);
     }
 
     @Test
@@ -57,7 +58,7 @@ class ParkedSessionCodecTest {
         ParkedSessionsData.Parked parked = new ParkedSessionsData.Parked(
                 ResourceLocation.parse("world:quest_mayor"), Optional.empty(), Optional.empty(),
                 List.of(), Optional.of("wait_for_3"), Optional.empty(),
-                -1, List.of(), new Vec3(0, 64, 0), Level.OVERWORLD, false);
+                -1, List.of(), new Vec3(0, 64, 0), Level.OVERWORLD, false, Optional.empty(), false);
         CompoundTag tag = (CompoundTag) ParkedSessionsData.Parked.CODEC.encodeStart(NbtOps.INSTANCE, parked).getOrThrow();
         assertFalse(tag.contains("npc"));
         assertFalse(tag.contains("style"));
@@ -67,6 +68,8 @@ class ParkedSessionCodecTest {
         assertFalse(tag.contains("progress"));
         assertFalse(tag.contains("dimension"));
         assertFalse(tag.contains("respawned_away"));
+        assertFalse(tag.contains("errand"));
+        assertFalse(tag.contains("fresh"));
         assertEquals(parked, ParkedSessionsData.Parked.CODEC.parse(NbtOps.INSTANCE, tag).getOrThrow());
     }
 }

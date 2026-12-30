@@ -52,6 +52,9 @@ final class NpcCommands {
     private static final SuggestionProvider<CommandSourceStack> DEFAULT_SKINS = (ctx, b) ->
             SharedSuggestionProvider.suggest(java.util.List.of("steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri"), b);
 
+    private static final com.mojang.brigadier.exceptions.DynamicCommandExceptionType BAD_CONDITIONS =
+            new com.mojang.brigadier.exceptions.DynamicCommandExceptionType(e -> Component.translatable("npcs_ld.cmd.npc.bad_conditions", e));
+
     private NpcCommands() {}
 
     static LiteralArgumentBuilder<CommandSourceStack> build() {
@@ -86,6 +89,17 @@ final class NpcCommands {
                                 .then(Commands.literal("none").executes(ctx -> apply(ctx, d -> d.withStyle(Optional.empty()))))
                                 .then(Commands.argument("value", ResourceLocationArgument.id())
                                         .executes(ctx -> apply(ctx, d -> d.withStyle(Optional.of(ResourceLocationArgument.getId(ctx, "value")))))))
+                        .then(Commands.literal("reputation")
+                                .then(Commands.literal("none").executes(ctx -> apply(ctx, d -> d.withReputation(Optional.empty()))))
+                                .then(Commands.argument("value", ResourceLocationArgument.id()).suggests((ctx, b) -> SharedSuggestionProvider.suggestResource(
+                                                net.ledok.npcsld.reputation.ReputationManager.get().all().keySet(), b))
+                                        .executes(ctx -> apply(ctx, d -> d.withReputation(Optional.of(ResourceLocationArgument.getId(ctx, "value")))))))
+                        .then(Commands.literal("visible_when")
+                                .then(Commands.literal("always").executes(ctx -> apply(ctx, d -> d.withVisibleWhen(java.util.List.of()))))
+                                .then(Commands.argument("conditions", StringArgumentType.greedyString()).executes(ctx -> {
+                                    var when = conditions(StringArgumentType.getString(ctx, "conditions"));
+                                    return apply(ctx, d -> d.withVisibleWhen(when));
+                                })))
                         .then(set("invulnerable", Commands.argument("value", BoolArgumentType.bool()),
                                 ctx -> d -> d.withInvulnerable(BoolArgumentType.getBool(ctx, "value"))))
                         .then(set("namevisible", Commands.argument("value", BoolArgumentType.bool()),
@@ -96,6 +110,10 @@ final class NpcCommands {
                         .then(Commands.argument("preset", ResourceLocationArgument.id())
                                 .executes(ctx -> export(ctx, false))
                                 .then(Commands.literal("world").executes(ctx -> export(ctx, true))))))
+                .then(Commands.literal("find")
+                        .executes(ctx -> find(ctx, ""))
+                        .then(Commands.argument("text", StringArgumentType.greedyString())
+                                .executes(ctx -> find(ctx, StringArgumentType.getString(ctx, "text")))))
                 .then(Commands.literal("presets").executes(ctx -> {
                     var all = NpcPresets.names(ctx.getSource().getServer());
                     ctx.getSource().sendSuccess(() -> Component.literal(all.size() + " preset(s): " + String.join(", ", all)), false);
@@ -113,6 +131,42 @@ final class NpcCommands {
     private static <A extends ArgumentBuilder<CommandSourceStack, A>> LiteralArgumentBuilder<CommandSourceStack> set(
             String name, A valueArg, java.util.function.Function<CommandContext<CommandSourceStack>, UnaryOperator<NpcData>> change) {
         return Commands.literal(name).then(valueArg.executes(ctx -> apply(ctx, change.apply(ctx))));
+    }
+
+    /** One condition or a list of them, as they stand in dialog files. */
+    private static java.util.List<net.ledok.npcsld.dialog.condition.Condition> conditions(String json) throws CommandSyntaxException {
+        try {
+            var parsed = com.google.gson.JsonParser.parseString(json);
+            if (parsed.isJsonObject()) {
+                var list = new com.google.gson.JsonArray();
+                list.add(parsed);
+                parsed = list;
+            }
+            return net.ledok.npcsld.dialog.condition.Condition.CODEC.listOf().parse(net.ledok.npcsld.dialog.DialogManager.ops(), parsed)
+                    .getOrThrow(BAD_CONDITIONS::create);
+        } catch (com.google.gson.JsonParseException e) {
+            throw BAD_CONDITIONS.create(e.getMessage());
+        }
+    }
+
+    /** Where NPCs stand, loaded or not; {@code text} is looked for in their names, dialogs and reputations. */
+    private static int find(CommandContext<CommandSourceStack> ctx, String text) {
+        String wanted = text.toLowerCase(java.util.Locale.ROOT);
+        var found = net.ledok.npcsld.quest.Placements.get(ctx.getSource().getServer()).all().entrySet().stream().filter(e -> {
+            var p = e.getValue();
+            return (p.name().getString() + " " + p.dialog().map(Object::toString).orElse("") + " " + p.reputation().map(Object::toString).orElse(""))
+                    .toLowerCase(java.util.Locale.ROOT).contains(wanted);
+        }).toList();
+        ctx.getSource().sendSuccess(() -> Component.translatable("npcs_ld.cmd.npc.found", found.size()), false);
+        found.forEach(e -> {
+            var at = e.getValue().at();
+            String pos = at.pos().getX() + " " + at.pos().getY() + " " + at.pos().getZ();
+            ctx.getSource().sendSuccess(() -> Component.literal("  ").append(e.getValue().name())
+                    .append(Component.literal("  " + pos + "  " + at.dimension().location() + "  " + e.getValue().dialog().map(Object::toString).orElse("-"))
+                            .withStyle(s -> s.withColor(net.minecraft.ChatFormatting.GRAY).withClickEvent(new net.minecraft.network.chat.ClickEvent(
+                                    net.minecraft.network.chat.ClickEvent.Action.SUGGEST_COMMAND, "/execute in " + at.dimension().location() + " run tp @s " + pos)))), false);
+        });
+        return found.size();
     }
 
     private static NpcEntity npc(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {

@@ -45,7 +45,7 @@ class QuestJournalTest {
                 .objective(Component.literal("Forge swords"), done, 5, Component.literal("hot metal only"))
                 .objective(Component.literal("Talk to Hnat"), 1, 1)
                 .reward(new ItemStack(Items.IRON_INGOT, 12)).reward(ItemStack.EMPTY)
-                .note(Component.literal("120 coins")).build();
+                .note(Component.literal("120 coins")).after(List.of(ResourceLocation.parse("test:before"))).mapOnly().build();
     }
 
     @Test

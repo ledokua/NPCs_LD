@@ -125,6 +125,8 @@ QuestJournal.set(player, SOURCE, List.of(
                 .objective(Component.literal("Bake bread"), 3, 8)
                 .reward(new ItemStack(Items.EMERALD, 4))
                 .note(Component.literal("Opens the bakery's cellar"))
+                .branch(Component.literal("Bram"))
+                .after(List.of(ResourceLocation.parse("myaddon:flour")))
                 .build()));
 ```
 
@@ -135,6 +137,35 @@ its second tab. The marks go over the NPC of `giverAt`, and for a `READY` quest 
 `Place` may hold a position, an NPC or both: the client follows the NPC while it is near, falls back to the position, and
 shows no distance when it only knows the NPC. On the client, `QuestJournalScreen.open(questId)` opens the journal at a quest,
 and `ClientJournal.has(source)` tells whether your quests are in it.
+
+The journal gets a **map** once any quest says what it comes `after`. `branch` is the part of the map it
+stands in, usually named for whoever gives it; a quest without one goes with those before it. `mapOnly()` puts
+an entry on the map and nowhere else, for quests that are still ahead. Leave all three out and nothing
+changes. `FAILED` entries stand in the second tab with their `description` as the reason. New statuses may
+follow, so give a `switch` over `Status` a `default`.
+
+## Quests made in dialogs
+
+Quests that authors put together from quest nodes are open to other mods through
+`net.ledok.npcsld.api.Quests`, on the server thread: whether one is available, active, completed (and with
+which `outcome`) or failed, which `step` it is in, and `take` and
+`fail`. A quest that doesn't exist is simply none of these.
+
+Your mod's own doings become quest objectives without a condition of your own: agree on a name with the
+author, who gives an objective the condition `npcs_ld:event` with it, and say when it happens:
+
+```java
+Quests.event(player, "bridge_repaired", 1);
+```
+
+A condition that counts for itself can implement `QuestCounter`. It then works as an objective and hears of
+the player's kills, deaths and time, and of the events above, through its `killed`, `died`, `tick` and `event`
+methods.
+
+`Quests.reputation(player, id)` reads a player's reputation and `Quests.addReputation(player, id, amount)`
+changes it the way a dialog does, friends and rivals included. `QuestEvents.LISTENERS` and
+`ReputationEvents.CHANGED` tell of every change, whoever made it: a dialog, a command, the clock or another
+mod.
 
 ## Stability
 

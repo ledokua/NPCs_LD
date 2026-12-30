@@ -1,0 +1,11 @@
+{
+  "title": "The town hall",
+  "description": "The mayor and those who work there.",
+  "icon": "minecraft:bell",
+  "ties": [
+    {
+      "reputation": "npcs_ld_example:smith",
+      "share": -0.5
+    }
+  ]
+}

@@ -11,6 +11,8 @@ import net.ledok.npcsld.menu.ItemPickMenu;
 import net.ledok.npcsld.neoforge.client.NeoForgeClientPayloads;
 import net.ledok.npcsld.network.DialogPayloads;
 import net.ledok.npcsld.network.EditorPayloads;
+import net.ledok.npcsld.network.QuestEditorPayloads;
+import net.ledok.npcsld.quest.QuestHooks;
 import net.ledok.npcsld.npc.NpcPresetManager;
 import net.ledok.npcsld.platform.RegistryHelper;
 import net.minecraft.core.registries.Registries;
@@ -51,6 +53,8 @@ public final class NpcsLdNeoForge {
             e.addListener(DialogManager.get());
             e.addListener(NpcPresetManager.get());
             e.addListener(net.ledok.npcsld.dialog.ServerLang.get());
+            e.addListener(net.ledok.npcsld.reputation.ReputationManager.get());
+            e.addListener(net.ledok.npcsld.quest.QuestTemplates.get());
         });
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> NpcsLdCommands.register(e.getDispatcher(), e.getBuildContext()));
 
@@ -61,10 +65,12 @@ public final class NpcsLdNeoForge {
             net.ledok.npcsld.dialog.ServerLang.get().setLocalDir(
                     FMLPaths.CONFIGDIR.get().resolve("npcs_ld").resolve("lang"));
             DialogManager.registries(e.getServer().registryAccess());
+            QuestHooks.onServerStarting(e.getServer(), FMLPaths.CONFIGDIR.get());
         });
         NeoForge.EVENT_BUS.addListener((ServerStartedEvent e) -> {
             DialogManager.get().reloadLocal();
             net.ledok.npcsld.dialog.ServerLang.get().reloadLocal();
+            QuestHooks.onServerStarted(e.getServer());
         });
         // Item tags are bound after the datapack reload listeners ran; dialogs using {item:#tag} are checked then.
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.TagsUpdatedEvent e) -> {
@@ -80,8 +86,13 @@ public final class NpcsLdNeoForge {
             net.ledok.npcsld.dialog.runtime.DamageTally.clear();
         });
         // Common-level compat clears its in-memory counters through this.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent e) ->
-                net.ledok.npcsld.api.ServerEvents.fireServerStopped());
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent e) -> {
+            net.ledok.npcsld.api.ServerEvents.fireServerStopped();
+            QuestHooks.onServerStopped();
+        });
+        // Last in line, so a death another mod calls off is none.
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, (net.neoforged.neoforge.event.entity.living.LivingDeathEvent e) ->
+                net.ledok.npcsld.quest.QuestEngine.onDeath(e.getEntity(), e.getSource()));
         // Feeds the wait_for-only "dealt damage" condition, with the damage actually taken (after armor).
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post e) -> {
             if (e.getSource().getEntity() instanceof ServerPlayer attacker) {
@@ -91,14 +102,20 @@ public final class NpcsLdNeoForge {
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer player) {
                 DialogSessions.onDisconnect(player);
-                net.ledok.npcsld.quest.QuestJournal.onDisconnect(player);
+                QuestHooks.onDisconnect(player);
             }
         });
         // Picks a conversation parked at the last disconnect (or server stop) back up.
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent e) -> {
-            if (e.getEntity() instanceof ServerPlayer player) DialogSessions.onJoin(player);
+            if (e.getEntity() instanceof ServerPlayer player) {
+                DialogSessions.onJoin(player);
+                QuestHooks.onJoin(player);
+            }
         });
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> DialogSessions.tick(e.getServer()));
+        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> {
+            DialogSessions.tick(e.getServer());
+            net.ledok.npcsld.quest.QuestEngine.tick(e.getServer());
+        });
     }
 
     /**
@@ -131,6 +148,13 @@ public final class NpcsLdNeoForge {
         r.playToClient(DialogPayloads.WaitProgress.TYPE, DialogPayloads.WaitProgress.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.waitProgress(p));
         r.playToClient(net.ledok.npcsld.network.JournalPayloads.Entries.TYPE, net.ledok.npcsld.network.JournalPayloads.Entries.STREAM_CODEC,
                 (p, ctx) -> NeoForgeClientPayloads.journal(p));
+        r.playToClient(net.ledok.npcsld.network.JournalPayloads.Notice.TYPE, net.ledok.npcsld.network.JournalPayloads.Notice.STREAM_CODEC,
+                (p, ctx) -> NeoForgeClientPayloads.questNotice(p));
+        r.playToClient(net.ledok.npcsld.network.ReputationPayloads.Standings.TYPE, net.ledok.npcsld.network.ReputationPayloads.Standings.STREAM_CODEC,
+                (p, ctx) -> NeoForgeClientPayloads.standings(p));
+        r.playToClient(QuestEditorPayloads.Answer.TYPE, QuestEditorPayloads.Answer.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.questEditor(p));
+        r.playToServer(QuestEditorPayloads.Ask.TYPE, QuestEditorPayloads.Ask.STREAM_CODEC,
+                (p, ctx) -> net.ledok.npcsld.dialog.runtime.QuestEditorServer.ask(server(ctx.player()), p));
         r.playToServer(DialogPayloads.WatchSatisfied.TYPE, DialogPayloads.WatchSatisfied.STREAM_CODEC, (p, ctx) -> DialogSessions.handleWatchSatisfied(server(ctx.player()), p));
     }
 

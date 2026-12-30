@@ -138,6 +138,28 @@ public final class NodeWidget extends Widget {
             }
             case net.ledok.npcsld.dialog.node.PassiveEntryNode p ->
                     lines.add(String.format(java.util.Locale.ROOT, "§7idle loop · restart %.1fs", p.restartDelay() / 20f));
+            case net.ledok.npcsld.dialog.node.QuestStartNode q -> {
+                lines.add("§e" + clip(q.about().title().getString(), 24));
+                lines.add("§7" + q.quest() + " · step 1");
+                stage(lines, q.stage());
+                if (q.rules().timeLimit() > 0) lines.add("§7time: " + QuestFields.duration(q.rules().timeLimit()));
+                if (!q.rules().after().isEmpty()) lines.add("§7after " + String.join(", ", q.rules().after()));
+                if (!q.rules().closes().isEmpty()) lines.add("§7closes " + String.join(", ", q.rules().closes()));
+                if (q.rules().repeatAfter() >= 0) lines.add("§7repeats");
+            }
+            case net.ledok.npcsld.dialog.node.QuestStepNode q -> {
+                lines.add("§7" + q.quest() + " · step " + q.step());
+                if (!q.stage().text().getString().isBlank()) lines.add(clip(q.stage().text().getString(), 20));
+                stage(lines, q.stage());
+            }
+            case net.ledok.npcsld.dialog.node.QuestEndNode q -> {
+                lines.add("§7" + q.quest() + " · ending " + q.outcome());
+                regard(lines, q.ending().reputation());
+            }
+            case net.ledok.npcsld.dialog.node.QuestFailNode q -> {
+                lines.add("§7" + q.quest());
+                regard(lines, q.reputation());
+            }
             case GroupNode grp -> lines.add("§7" + grp.title() + " (" + grp.graph().nodes().size() + " nodes)");
             default -> {}
         }
@@ -145,6 +167,16 @@ public final class NodeWidget extends Widget {
             lines.add((p.severity() == GraphValidator.Severity.ERROR ? "§c✖ " : "§e⚠ ") + p.message());
         }
         return lines;
+    }
+
+    private static void stage(List<String> lines, net.ledok.npcsld.quest.QuestStage stage) {
+        for (var o : stage.objectives()) {
+            lines.add("§7" + (o.optional() ? "○ " : "● ") + clip(net.ledok.npcsld.quest.QuestTexts.of(o).getString(), 19));
+        }
+    }
+
+    private static void regard(List<String> lines, java.util.Map<net.minecraft.resources.ResourceLocation, Integer> reputation) {
+        reputation.forEach((id, n) -> lines.add((n < 0 ? "§c▼ " : "§a▲ ") + clip(QuestLibrary.reputationTitle(id.toString()), 18) + " " + QuestFields.signed(n)));
     }
 
     private static String typeName(String path) { return path.replace('_', ' '); }

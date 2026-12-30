@@ -93,6 +93,13 @@ public final class DialogSession {
     private boolean interactPending;
     /** Where the conversation started (the NPC, or the player for command-opened dialogs). */
     private final net.minecraft.world.phys.Vec3 anchorPos;
+    /**
+     * Set for a conversation nobody asked for: the quest whose own way on (a step done, a deadline missed) it walks. Its
+     * lines keep out of the player's way, and it is never lost to an interruption, since the quest hangs on it.
+     */
+    private final @Nullable String errand;
+    /** A quest's walk while the player is in another conversation: things get done, but what there is to say waits. */
+    private boolean offstage;
     private final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> anchorDim;
 
     DialogSession(int id, ServerPlayer player, @Nullable Entity npc, ResourceLocation graphId, Optional<ResourceLocation> defaultStyle) {
@@ -106,6 +113,22 @@ public final class DialogSession {
         Entity at = npc != null ? npc : player;
         this.anchorPos = at.position();
         this.anchorDim = at.level().dimension();
+        this.errand = null;
+    }
+
+    /** A quest's own walk. @param offstage the player is in another conversation just now */
+    DialogSession(int id, ServerPlayer player, @Nullable java.util.UUID npcUuid, ResourceLocation graphId, String quest, boolean offstage) {
+        this.id = id;
+        this.lastPlayer = player;
+        this.npcUuid = npcUuid;
+        this.graphId = graphId;
+        this.errand = quest;
+        this.offstage = offstage;
+        this.ctx = new ServerDialogContext(this);
+        this.anchorPos = player.position();
+        var home = npcUuid == null ? null : net.ledok.npcsld.quest.Placements.get(player.server).of(npcUuid);
+        this.anchorDim = home != null ? home.at().dimension() : player.level().dimension();
+        this.defaultStyle = npc() instanceof net.ledok.npcsld.npc.NpcEntity n ? n.data().style() : Optional.empty();
     }
 
     /** Rebuilds a parked conversation; the caller follows up with {@link #restoreParked}. */
@@ -120,6 +143,7 @@ public final class DialogSession {
         this.anchorPos = parked.anchorPos();
         this.anchorDim = parked.anchorDim();
         this.respawnedAway = parked.respawnedAway();
+        this.errand = parked.errand().map(e -> e.substring(0, e.lastIndexOf('@'))).orElse(null);
     }
 
     public int id() { return id; }
@@ -151,6 +175,10 @@ public final class DialogSession {
         return npc;
     }
     public ResourceLocation graphId() { return graphId; }
+    /** The quest this conversation walks by itself, or null for one the player began. */
+    public @Nullable String errand() { return errand; }
+    boolean canContinue() { return current != null && canContinue; }
+    int viewId() { return viewId; }
     public boolean isClosed() { return closed; }
     public @Nullable DialogNode currentNode() { return current; }
     public net.minecraft.world.phys.Vec3 anchorPos() { return anchorPos; }
@@ -251,6 +279,11 @@ public final class DialogSession {
         closed = true;
         current = null;
         waiting = null;
+        if (offstage) return; // nobody ever knew of it
+        if (errand != null && viewId == 0) { // things were done without a word
+            DialogSessions.remove(this);
+            return;
+        }
         DialogNetwork.INSTANCE.sendToPlayer(player(), new DialogPayloads.Close(id));
         DialogSessions.remove(this);
         net.ledok.npcsld.api.DialogEvents.fireEnded(player(), npc, graphId);
@@ -258,6 +291,43 @@ public final class DialogSession {
 
     void requestClose() { closeRequested = true; }
     void requestOpen(ResourceLocation dialog) { openRequested = dialog; }
+
+    // ---------------------------------------------------------------- a quest's own walk
+
+    /** Follow {@code port} out of a quest node, wherever in the groups it stands. */
+    void startAt(net.ledok.npcsld.quest.QuestIndex.Ref ref, String port) {
+        if (!enter(ref.path())) { close(); return; }
+        runFrom(advance(ref.node(), port));
+    }
+
+    /** Rebuild the frame stack down to a group; false when the dialog has no such group any more. */
+    private boolean enter(List<String> path) {
+        DialogGraph g = DialogManager.get().graph(graphId);
+        if (g == null) return false;
+        frames.clear();
+        frames.push(new Frame(g, null));
+        for (String gid : path) {
+            if (!(g.node(gid) instanceof GroupNode grp)) return false;
+            frames.push(new Frame(grp.graph(), gid));
+            g = grp.graph();
+        }
+        return true;
+    }
+
+    /** The errand as it is parked: it holds only while the quest is where the walk left it. */
+    private Optional<String> parkedErrand() {
+        return Optional.ofNullable(errand).map(q -> q + "@" + ctx.flags().get(q).orElse(""));
+    }
+
+    /** Offstage and there is something to say or to wait for: put away until the player's own conversation is over. */
+    private void defer(String node) {
+        List<Frame> stack = List.copyOf(frames);
+        List<String> groups = new ArrayList<>();
+        for (int i = stack.size() - 2; i >= 0; i--) groups.add(stack.get(i).returnNode());
+        ParkedSessionsData.get(player().server).push(player().getUUID(), new ParkedSessionsData.Parked(graphId, Optional.ofNullable(npcUuid),
+                defaultStyle, groups, Optional.empty(), Optional.of(node), -1, List.of(), anchorPos, anchorDim, false, parkedErrand(), true));
+        close();
+    }
 
     // ---------------------------------------------------------------- graph walking
 
@@ -420,6 +490,27 @@ public final class DialogSession {
                         }
                     }
                 }
+                case net.ledok.npcsld.dialog.node.QuestStartNode q -> {
+                    var quest = net.ledok.npcsld.quest.QuestIndex.get().quest(q.quest());
+                    boolean has = quest != null && net.ledok.npcsld.quest.QuestEngine.take(player(), quest, npcUuid);
+                    cur = advance(q.id(), has ? PortDef.NEXT : net.ledok.npcsld.dialog.node.QuestStartNode.LOCKED);
+                }
+                case net.ledok.npcsld.dialog.node.QuestStepNode q -> {
+                    net.ledok.npcsld.quest.QuestEngine.step(player(), q);
+                    cur = advance(q.id(), PortDef.NEXT);
+                }
+                case net.ledok.npcsld.dialog.node.QuestEndNode q -> cur = switch (net.ledok.npcsld.quest.QuestEngine.finish(player(), q)) {
+                    case DONE -> advance(q.id(), PortDef.NEXT);
+                    case NOT_READY -> advance(q.id(), net.ledok.npcsld.dialog.node.QuestEndNode.NOT_READY);
+                    case NOT_TAKEN -> null; // nothing to pay for: what follows are the rewards
+                };
+                case net.ledok.npcsld.dialog.node.QuestFailNode q -> {
+                    net.ledok.npcsld.quest.QuestEngine.fail(player(), q);
+                    cur = advance(q.id(), PortDef.NEXT);
+                }
+                case net.ledok.npcsld.dialog.node.WaitNode w when offstage -> { defer(w.id()); return; }
+                case net.ledok.npcsld.dialog.node.WaitForNode w when offstage -> { defer(w.id()); return; }
+                case DialogNode d when offstage -> { defer(d.id()); return; }
                 case net.ledok.npcsld.dialog.node.WaitNode w -> {
                     Hop next = advance(w.id(), PortDef.NEXT);
                     if (next != null && !waitClaimed) { // an earlier Split branch may already own the pause
@@ -647,7 +738,7 @@ public final class DialogSession {
         return new ParkedSessionsData.Parked(graphId, Optional.ofNullable(npcUuid), defaultStyle, groups,
                 Optional.ofNullable(w != null ? w.nodeId() : null),
                 Optional.ofNullable(current != null ? current.id() : null),
-                remaining, progress, anchorPos, anchorDim, respawnedAway);
+                remaining, progress, anchorPos, anchorDim, respawnedAway, parkedErrand(), false);
     }
 
     /**
@@ -657,15 +748,13 @@ public final class DialogSession {
      * record is simply dropped then; loading stays permissive, resuming does not.
      */
     boolean restoreParked(ParkedSessionsData.Parked parked) {
-        DialogGraph root = DialogManager.get().graph(graphId);
-        if (root == null) return false;
-        frames.clear();
-        frames.push(new Frame(root, null));
-        DialogGraph g = root;
-        for (String gid : parked.groupPath()) {
-            if (!(g.node(gid) instanceof GroupNode grp)) return false;
-            frames.push(new Frame(grp.graph(), gid));
-            g = grp.graph();
+        if (!enter(parked.groupPath())) return false;
+        DialogGraph g = frames.peek().graph();
+        if (parked.fresh()) { // put away before it was ever begun: from this node on nothing has happened yet
+            String node = parked.lineNode().orElse("");
+            if (g.node(node) == null) return false;
+            run(node);
+            return true;
         }
         GraphNode wait = parked.waitNode().map(g::node).orElse(null);
         boolean hasWait = wait instanceof net.ledok.npcsld.dialog.node.WaitNode
@@ -805,6 +894,27 @@ public final class DialogSession {
         };
     }
 
+    /** How long a quest's own line stays once it is typed, when its maker set no time. */
+    private static final int ASIDE_TICKS = 80;
+
+    /** The NPC's name while its chunk is not loaded: a quest may speak up anywhere. */
+    private Component absentName(ServerPlayer player) {
+        var home = npcUuid == null ? null : net.ledok.npcsld.quest.Placements.get(player.server).of(npcUuid);
+        return home == null ? Component.empty() : home.name();
+    }
+
+    /** Who will be glad of an answer and who won't, when it leads straight to a quest's ending. */
+    private static Component consequences(DialogGraph graph, OptionNode option, ServerPlayer player) {
+        String at = graph.next(option.id(), PortDef.NEXT).orElse(null);
+        for (int i = 0; i < 8 && at != null; i++) {
+            GraphNode n = graph.node(at);
+            if (n instanceof net.ledok.npcsld.dialog.node.QuestEndNode end) return net.ledok.npcsld.quest.QuestFeed.optionHint(player, end);
+            if (!(n instanceof ActionNode)) break;
+            at = graph.next(at, PortDef.NEXT).orElse(null);
+        }
+        return Component.empty();
+    }
+
     private void present(DialogNode dialog) {
         if (lineClaimed) return; // an earlier Split branch already owns what the player sees
         lineClaimed = true;
@@ -826,12 +936,19 @@ public final class DialogSession {
         ServerPlayer player = player();
         List<DialogPayloads.OptionView> views = new ArrayList<>();
         for (int i = 0; i < offered.size(); i++) {
-            views.add(new DialogPayloads.OptionView(i, Placeholders.apply(offered.get(i).node().text(), player, npc), offered.get(i).enabled()));
+            Component text = Placeholders.apply(offered.get(i).node().text(), player, npc);
+            Component hint = consequences(graph, offered.get(i).node(), player);
+            if (!hint.getString().isEmpty()) text = Component.empty().append(text).append(hint);
+            views.add(new DialogPayloads.OptionView(i, text, offered.get(i).enabled()));
         }
-        Component speaker = Placeholders.apply(dialog.speaker().orElseGet(() -> npc != null ? npc.getDisplayName() : Component.empty()), player, npc);
+        Component speaker = Placeholders.apply(dialog.speaker().orElseGet(() -> npc != null ? npc.getDisplayName() : absentName(player)), player, npc);
+        // A line nobody asked for must not take the controls away in the middle of a fight, unless its maker says so or it
+        // needs an answer: it shows at the side and goes by itself.
+        boolean aside = errand != null && canContinue && dialog.presentation().isEmpty();
         DialogPayloads.DialogView view = new DialogPayloads.DialogView(
                 speaker, Placeholders.apply(dialog.text(), player, npc), views, canContinue,
-                dialog.style().or(() -> defaultStyle), dialog.presentation(), dialog.autoContinue(), dialog.highlight());
+                dialog.style().or(() -> defaultStyle), aside ? Optional.of("pinned") : dialog.presentation(),
+                aside && dialog.autoContinue() <= 0 ? ASIDE_TICKS : dialog.autoContinue(), dialog.highlight());
         viewId++;
         DialogNetwork.INSTANCE.sendToPlayer(player, new DialogPayloads.Update(id, npc != null ? npc.getId() : -1, viewId, view));
     }

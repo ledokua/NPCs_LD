@@ -29,6 +29,7 @@ import java.util.List;
  * /npcs_ld talk &lt;id&gt; [player]          open a dialog without an NPC
  * /npcs_ld flags list|set|clear|reset [player] ...
  * </pre>
+ * and what {@link NpcCommands} and {@link QuestCommands} add.
  */
 public final class NpcsLdCommands {
     private static final SuggestionProvider<CommandSourceStack> DIALOG_IDS = (ctx, builder) ->
@@ -40,6 +41,8 @@ public final class NpcsLdCommands {
         dispatcher.register(Commands.literal(NpcsLd.MOD_ID)
                 .requires(src -> src.hasPermission(2))
                 .then(NpcCommands.build())
+                .then(QuestCommands.quests())
+                .then(QuestCommands.reputations())
                 .then(Commands.literal("dialogs")
                         .then(Commands.literal("list").executes(ctx -> list(ctx.getSource())))
                         .then(Commands.literal("validate")
@@ -51,6 +54,7 @@ public final class NpcsLdCommands {
                         .then(Commands.literal("reload").executes(ctx -> {
                             DialogManager.get().reloadLocal();
                             net.ledok.npcsld.dialog.ServerLang.get().reloadLocal();
+                            net.ledok.npcsld.quest.QuestHooks.reloadLocal();
                             ctx.getSource().sendSuccess(() -> Component.translatable("npcs_ld.cmd.dialogs.reloaded", DialogManager.get().graphs().size()), true);
                             return 1;
                         })))

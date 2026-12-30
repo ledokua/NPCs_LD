@@ -404,7 +404,7 @@ public final class PosePanel extends Widget {
 
     private void send() {
         if (npc == null) return;
-        String json = NpcData.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, data).result()
+        String json = NpcData.CODEC.encodeStart(net.ledok.npcsld.dialog.DialogManager.ops(), data).result()
                 .map(DialogManager.GSON::toJson).orElse(null);
         if (json != null) DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.UpdateNpc(npc.getId(), json));
     }

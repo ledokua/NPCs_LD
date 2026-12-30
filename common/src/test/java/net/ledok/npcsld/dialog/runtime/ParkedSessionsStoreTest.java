@@ -32,7 +32,7 @@ class ParkedSessionsStoreTest {
 
     private static ParkedSessionsData.Parked parked(String graph, String wait) {
         return new ParkedSessionsData.Parked(ResourceLocation.parse(graph), Optional.empty(), Optional.empty(),
-                List.of(), Optional.of(wait), Optional.empty(), -1, List.of(), new Vec3(0, 64, 0), Level.OVERWORLD, false);
+                List.of(), Optional.of(wait), Optional.empty(), -1, List.of(), new Vec3(0, 64, 0), Level.OVERWORLD, false, Optional.empty(), false);
     }
 
     @Test

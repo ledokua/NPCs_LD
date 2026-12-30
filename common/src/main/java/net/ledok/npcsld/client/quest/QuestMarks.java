@@ -53,10 +53,11 @@ public final class QuestMarks {
     /** The mark one quest puts on one NPC; the quests' best mark wins, in the order of {@link Mark}. */
     static @Nullable Mark mark(JournalEntry e, UUID npc) {
         return switch (e.status()) {
-            case READY -> npc.equals(ClientJournal.npc(e.target().or(e::giverAt).orElse(null))) ? Mark.READY : null;
+            case READY -> npc.equals(ClientJournal.npc(e.target().or(e::giverAt).orElse(null)))
+                    || e.recipients().stream().anyMatch(r -> npc.equals(ClientJournal.npc(r.at().orElse(null)))) ? Mark.READY : null;
             case AVAILABLE -> npc.equals(ClientJournal.npc(e.giverAt().orElse(null))) ? Mark.AVAILABLE : null;
             case ACTIVE -> npc.equals(ClientJournal.npc(e.giverAt().orElse(null))) ? Mark.ACTIVE : null;
-            case LOCKED, COMPLETED -> null;
+            case LOCKED, COMPLETED, FAILED -> null;
         };
     }
 

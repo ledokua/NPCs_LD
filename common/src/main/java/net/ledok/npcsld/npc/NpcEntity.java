@@ -78,6 +78,8 @@ public class NpcEntity extends PathfinderMob {
 
     public void setData(NpcData data) {
         entityData.set(DATA, encode(data), true);
+        sight.clear();
+        placeKnown = false;
         cachedTag = entityData.get(DATA);
         cached = data;
         cachedName = net.ledok.vectorlib.text.TextSize.strip(data.name());
@@ -98,13 +100,17 @@ public class NpcEntity extends PathfinderMob {
         setData(change.apply(data()));
     }
 
-    private static CompoundTag encode(NpcData data) {
-        DataResult<Tag> r = NpcData.CODEC.encodeStart(NbtOps.INSTANCE, data);
+    private CompoundTag encode(NpcData data) {
+        DataResult<Tag> r = NpcData.CODEC.encodeStart(registryAccess().createSerializationContext(NbtOps.INSTANCE), data);
+        if (r.isError() && !data.visibleWhen().isEmpty()) { // one odd condition must not cost the NPC everything else
+            NpcsLd.LOGGER.warn("Dropping visible_when of NPC {}: {}", data.name().getString(), r.error().orElseThrow().message());
+            return encode(data.withVisibleWhen(java.util.List.of()));
+        }
         return r.result().filter(t -> t instanceof CompoundTag).map(t -> (CompoundTag) t).orElseGet(CompoundTag::new);
     }
 
-    private static NpcData decode(CompoundTag tag) {
-        return NpcData.CODEC.parse(NbtOps.INSTANCE, tag)
+    private NpcData decode(CompoundTag tag) {
+        return NpcData.CODEC.parse(registryAccess().createSerializationContext(NbtOps.INSTANCE), tag)
                 .resultOrPartial(err -> NpcsLd.LOGGER.warn("Bad NPC data: {}", err))
                 .orElse(NpcData.DEFAULT);
     }
@@ -133,7 +139,7 @@ public class NpcEntity extends PathfinderMob {
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
         if (level().isClientSide) return InteractionResult.SUCCESS;
-        if (!(player instanceof ServerPlayer sp)) return InteractionResult.PASS;
+        if (!(player instanceof ServerPlayer sp) || !visibleTo(sp)) return InteractionResult.PASS;
 
         if (player.isShiftKeyDown() && player.hasPermissions(2)) {
             openEditor(sp); // the dialog editor is the main screen; the NPC editor is in its ≡ menu
@@ -201,7 +207,66 @@ public class NpcEntity extends PathfinderMob {
     @Override
     public void tick() {
         super.tick();
-        if (!level().isClientSide) tickAmbient();
+        if (level().isClientSide) return;
+        tickAmbient();
+        if (tickCount % SIGHT_RESCAN == 0) refreshSight();
+        if (!placeKnown || tickCount % PLACE_RESCAN == 0) {
+            placeKnown = true;
+            net.ledok.npcsld.quest.Placements.get(level().getServer()).seen(this);
+        }
+    }
+
+    // ---------------------------------------------------------------- who sees it
+    // An NPC with visible_when exists only for the players it is true for: the others are never told of the entity, so
+    // there is nothing for them to see, click or bump into.
+
+    private static final int SIGHT_RESCAN = 20;
+    /** NPCs stand still, but a command or a piston may move one. */
+    private static final int PLACE_RESCAN = 200;
+
+    private final java.util.Map<java.util.UUID, Boolean> sight = new java.util.HashMap<>();
+    private boolean placeKnown;
+
+    /** Whether this NPC is there at all for a player. */
+    public boolean visibleTo(ServerPlayer player) {
+        if (data().visibleWhen().isEmpty()) return true;
+        return sight.computeIfAbsent(player.getUUID(), k -> net.ledok.npcsld.quest.Placements.visible(data().visibleWhen(), player, this));
+    }
+
+    @Override
+    public boolean broadcastToPlayer(ServerPlayer player) {
+        return super.broadcastToPlayer(player) && visibleTo(player);
+    }
+
+    private void refreshSight() {
+        if (data().visibleWhen().isEmpty() && !sightLimited) return;
+        sightLimited = !data().visibleWhen().isEmpty();
+        var level = (net.minecraft.server.level.ServerLevel) level();
+        java.util.Set<java.util.UUID> here = new java.util.HashSet<>();
+        for (ServerPlayer p : level.players()) {
+            here.add(p.getUUID());
+            boolean now = net.ledok.npcsld.quest.Placements.visible(data().visibleWhen(), p, this);
+            var talk = DialogSessions.get(p);
+            if (!now && talk != null && talk.isNpc(getUUID())) now = true; // not in the middle of a sentence
+            Boolean before = shown.put(p.getUUID(), now);
+            sight.put(p.getUUID(), now);
+            if (before == null || before != now) level.getChunkSource().move(p); // has the tracker ask broadcastToPlayer again
+        }
+        sight.keySet().retainAll(here);
+        shown.keySet().retainAll(here);
+    }
+
+    /** What the tracker was last told, which outlives {@link #sight} when the data changes. */
+    private final java.util.Map<java.util.UUID, Boolean> shown = new java.util.HashMap<>();
+    /** It has, or had until just now, somebody to hide from. */
+    private boolean sightLimited;
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (!level().isClientSide && reason.shouldDestroy()) {
+            net.ledok.npcsld.quest.Placements.get(level().getServer()).gone(getUUID());
+        }
+        super.remove(reason);
     }
 
     /**
@@ -378,7 +443,7 @@ public class NpcEntity extends PathfinderMob {
     /** Shows one bubble to one player, unless they are out of its range or its {@code visible} input says no. */
     private boolean showBubble(net.ledok.npcsld.dialog.DialogGraph g, ServerPlayer player,
                                net.ledok.npcsld.dialog.node.BubbleNode b) {
-        if (player.distanceToSqr(this) > b.range() * b.range()) return false;
+        if (player.distanceToSqr(this) > b.range() * b.range() || !visibleTo(player)) return false;
         if (!g.incoming(b.id(), net.ledok.npcsld.dialog.node.BubbleNode.VISIBLE).isEmpty()
                 && !net.ledok.npcsld.dialog.runtime.BoolEval.input(g, b.id(),
                         net.ledok.npcsld.dialog.node.BubbleNode.VISIBLE, context(player), true)) {
@@ -411,7 +476,7 @@ public class NpcEntity extends PathfinderMob {
                                Component text, int durationTicks, float range) {
         boolean gated = bubble != null && !graph.incoming(bubble.id(), net.ledok.npcsld.dialog.node.BubbleNode.VISIBLE).isEmpty();
         for (ServerPlayer p : ((net.minecraft.server.level.ServerLevel) level()).players()) {
-            if (p.distanceToSqr(this) > range * range) continue;
+            if (p.distanceToSqr(this) > range * range || !visibleTo(p)) continue;
             if (gated && !net.ledok.npcsld.dialog.runtime.BoolEval.input(graph, bubble.id(),
                     net.ledok.npcsld.dialog.node.BubbleNode.VISIBLE, context(p), true)) {
                 continue;
@@ -424,6 +489,7 @@ public class NpcEntity extends PathfinderMob {
     @Override
     public boolean isInvulnerableTo(DamageSource source) {
         if (super.isInvulnerableTo(source)) return true;
+        if (source.getEntity() instanceof ServerPlayer p && !visibleTo(p)) return true;
         return data().invulnerable() && !source.isCreativePlayer();
     }
 

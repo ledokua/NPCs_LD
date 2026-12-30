@@ -1,0 +1,388 @@
+{
+  "title": "Smith",
+  "comment": "Gives the quest lost_iron and is one of two who take it. The other one is mayor.json; their reputations are rivals.",
+  "nodes": [
+    {
+      "id": "is_active",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 0,
+        "y": 0
+      },
+      "condition": {
+        "type": "npcs_ld:quest",
+        "quest": "lost_iron",
+        "state": "active"
+      }
+    },
+    {
+      "id": "is_open",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 240,
+        "y": 220
+      },
+      "condition": {
+        "type": "npcs_ld:quest",
+        "quest": "lost_iron",
+        "state": "available"
+      }
+    },
+    {
+      "id": "is_done",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 480,
+        "y": 620
+      },
+      "condition": {
+        "type": "npcs_ld:quest",
+        "quest": "lost_iron",
+        "state": "completed"
+      }
+    },
+    {
+      "id": "after",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 760,
+        "y": 620
+      },
+      "text": "The forge runs hot again, thanks to you."
+    },
+    {
+      "id": "remind",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 480,
+        "y": -200
+      },
+      "text": "Any sign of my iron?",
+      "priority": 10
+    },
+    {
+      "id": "is_ready",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 760,
+        "y": -280
+      },
+      "condition": {
+        "type": "npcs_ld:quest",
+        "quest": "lost_iron",
+        "state": "ready"
+      }
+    },
+    {
+      "id": "o_hand_in",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 1000,
+        "y": -280
+      },
+      "text": "Eight bars, as promised."
+    },
+    {
+      "id": "o_later",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 760,
+        "y": -120
+      },
+      "text": "Not yet."
+    },
+    {
+      "id": "bye",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1000,
+        "y": -120
+      },
+      "text": "I will be here."
+    },
+    {
+      "id": "quest_end",
+      "type": "npcs_ld:quest_end",
+      "pos": {
+        "x": 1260,
+        "y": -280
+      },
+      "quest": "lost_iron",
+      "outcome": "smith",
+      "text": "The iron went back to the smith.",
+      "reputation": {
+        "npcs_ld_example:smith": 120
+      }
+    },
+    {
+      "id": "reward",
+      "type": "npcs_ld:action",
+      "pos": {
+        "x": 1540,
+        "y": -300
+      },
+      "actions": [
+        {
+          "title": "iron sword",
+          "action": {
+            "type": "npcs_ld:give_item",
+            "item": "minecraft:iron_sword",
+            "count": 1
+          }
+        },
+        {
+          "title": "experience",
+          "action": {
+            "type": "npcs_ld:xp",
+            "amount": 60
+          }
+        }
+      ]
+    },
+    {
+      "id": "thanks",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 2340,
+        "y": -240
+      },
+      "text": "I will not forget this. And a word to the wise: the mayor will not like it."
+    },
+    {
+      "id": "not_ready",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1540,
+        "y": -140
+      },
+      "text": "That is not all of it."
+    },
+    {
+      "id": "offer",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 480,
+        "y": 220
+      },
+      "text": "Eight bars of iron went missing on the road. Find them, and I owe you.",
+      "priority": 10
+    },
+    {
+      "id": "o_yes",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 760,
+        "y": 180
+      },
+      "text": "I will look for them."
+    },
+    {
+      "id": "o_no",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 760,
+        "y": 300
+      },
+      "text": "I have enough to do."
+    },
+    {
+      "id": "refused",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1000,
+        "y": 380
+      },
+      "text": "Suit yourself."
+    },
+    {
+      "id": "quest_start",
+      "type": "npcs_ld:quest_start",
+      "pos": {
+        "x": 1000,
+        "y": 180
+      },
+      "quest": "lost_iron",
+      "title": "Lost iron",
+      "category": "story",
+      "icon": "minecraft:iron_ingot",
+      "text": "The smith's iron never arrived. Find eight bars. The mayor, too, has asked about them.",
+      "objectives": [
+        {
+          "condition": {
+            "type": "npcs_ld:item",
+            "item": "minecraft:iron_ingot",
+            "count": 8
+          }
+        },
+        {
+          "id": "thieves",
+          "optional": true,
+          "text": "Teach the robbers a lesson",
+          "condition": {
+            "type": "npcs_ld:kill",
+            "entity": "#minecraft:illager",
+            "amount": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "good_luck",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1300,
+        "y": 120
+      },
+      "text": "Good luck."
+    },
+    {
+      "id": "not_you",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1300,
+        "y": 260
+      },
+      "text": "Not today."
+    },
+    {
+      "id": "fought",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 1820,
+        "y": -300
+      },
+      "condition": {
+        "type": "npcs_ld:quest",
+        "quest": "lost_iron",
+        "objective": "thieves"
+      }
+    },
+    {
+      "id": "bonus",
+      "type": "npcs_ld:action",
+      "pos": {
+        "x": 2080,
+        "y": -340
+      },
+      "actions": [
+        {
+          "title": "emerald",
+          "action": {
+            "type": "npcs_ld:give_item",
+            "item": "minecraft:emerald",
+            "count": 6
+          }
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "is_active",
+      "to": "remind",
+      "from_port": "true"
+    },
+    {
+      "from": "is_active",
+      "to": "is_open",
+      "from_port": "false"
+    },
+    {
+      "from": "is_open",
+      "to": "offer",
+      "from_port": "true"
+    },
+    {
+      "from": "is_open",
+      "to": "is_done",
+      "from_port": "false"
+    },
+    {
+      "from": "is_done",
+      "to": "after",
+      "from_port": "true"
+    },
+    {
+      "from": "remind",
+      "to": "is_ready",
+      "from_port": "options"
+    },
+    {
+      "from": "remind",
+      "to": "o_later",
+      "from_port": "options"
+    },
+    {
+      "from": "is_ready",
+      "to": "o_hand_in",
+      "from_port": "true"
+    },
+    {
+      "from": "o_hand_in",
+      "to": "quest_end"
+    },
+    {
+      "from": "o_later",
+      "to": "bye"
+    },
+    {
+      "from": "quest_end",
+      "to": "reward"
+    },
+    {
+      "from": "quest_end",
+      "to": "not_ready",
+      "from_port": "not_ready"
+    },
+    {
+      "from": "offer",
+      "to": "o_yes",
+      "from_port": "options"
+    },
+    {
+      "from": "offer",
+      "to": "o_no",
+      "from_port": "options"
+    },
+    {
+      "from": "o_yes",
+      "to": "quest_start"
+    },
+    {
+      "from": "o_no",
+      "to": "refused"
+    },
+    {
+      "from": "quest_start",
+      "to": "good_luck"
+    },
+    {
+      "from": "quest_start",
+      "to": "not_you",
+      "from_port": "locked"
+    },
+    {
+      "from": "reward",
+      "to": "fought"
+    },
+    {
+      "from": "fought",
+      "to": "bonus",
+      "from_port": "true"
+    },
+    {
+      "from": "fought",
+      "to": "thanks",
+      "from_port": "false"
+    },
+    {
+      "from": "bonus",
+      "to": "thanks"
+    }
+  ],
+  "entries": [
+    {
+      "target": "is_active"
+    }
+  ]
+}

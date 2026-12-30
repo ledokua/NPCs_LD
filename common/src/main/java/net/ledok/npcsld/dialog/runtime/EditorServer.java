@@ -157,7 +157,7 @@ public final class EditorServer {
         try {
             com.google.gson.JsonElement json = DialogManager.GSON.fromJson(payload.npcDataJson(), com.google.gson.JsonElement.class);
             net.ledok.npcsld.npc.NpcData data = net.ledok.npcsld.npc.NpcData.CODEC
-                    .parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow();
+                    .parse(DialogManager.ops(), json).getOrThrow();
             npc.setData(data);
         } catch (Exception e) {
             player.sendSystemMessage(Component.literal("[NPCs_LD] Bad NPC data: " + e.getMessage()).withStyle(ChatFormatting.RED));

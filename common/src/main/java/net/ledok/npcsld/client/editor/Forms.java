@@ -1,5 +1,17 @@
 package net.ledok.npcsld.client.editor;
 
+import net.ledok.npcsld.quest.QuestTarget;
+import net.ledok.npcsld.dialog.action.ReputationAction;
+import net.ledok.npcsld.dialog.action.QuestEventAction;
+import net.ledok.npcsld.dialog.action.QuestDeliverAction;
+import net.ledok.npcsld.dialog.action.QuestAction;
+import net.ledok.npcsld.dialog.condition.StashCondition;
+import net.ledok.npcsld.dialog.condition.ReputationCondition;
+import net.ledok.npcsld.dialog.condition.QuestCondition;
+import net.ledok.npcsld.dialog.condition.NearCondition;
+import net.ledok.npcsld.dialog.condition.KillCondition;
+import net.ledok.npcsld.dialog.condition.HoldCondition;
+import net.ledok.npcsld.dialog.condition.EventCondition;
 import net.ledok.npcsld.util.Parse;
 import net.ledok.npcsld.NpcsLd;
 import com.google.gson.JsonElement;
@@ -81,7 +93,11 @@ public final class Forms {
          * {@code ComponentSerialization.CODEC}); the editor shows them as Markdown, or as JSON when Markdown can't
          * express the component.
          */
-        public enum Kind { TEXT, INT, FLOAT, BOOL, ENUM, ITEM, RESOURCE, JSON, COMPONENT, LIST }
+        public enum Kind {
+            TEXT, INT, FLOAT, BOOL, ENUM, ITEM, RESOURCE, JSON, COMPONENT, LIST,
+            /** A {@code QuestTarget} as JSON; empty for none, which only a field with the option {@code optional} allows. */
+            TARGET
+        }
     }
 
     public record Form<T>(List<Field<T>> fields) {
@@ -477,10 +493,135 @@ public final class Forms {
 
     private static final Map<Object, StackApply> STACK_APPLY = new HashMap<>();
 
+    // ---------------------------------------------------------------- quests and reputation
+
+    /** What only a quest's objective can count. */
+    public static final java.util.Set<ConditionType<?>> OBJECTIVE_ONLY = java.util.Set.of(
+            ConditionTypes.KILL, ConditionTypes.HOLD, ConditionTypes.STASH, ConditionTypes.EVENT);
+
+    private static <T> Field<T> target(String label, boolean optional, Function<T, Optional<QuestTarget>> get, BiFunction<T, Optional<QuestTarget>, T> set) {
+        return new Field<>(label, Field.Kind.TARGET, optional ? List.of("optional") : List.of(),
+                v -> get.apply(v).map(t -> toJson(QuestTarget.CODEC, t)).orElse(""),
+                (v, s) -> set.apply(v, s.isBlank() ? Optional.empty() : fromJson(QuestTarget.CODEC, s)));
+    }
+
+    private static <T> Field<T> quest(Function<T, String> get, BiFunction<T, String, T> set) {
+        return new Field<>("quest", Field.Kind.RESOURCE, List.of("@quests"), get, (v, s) -> set.apply(v, s.trim()));
+    }
+
+    private static <T> Field<T> reputation(Function<T, Optional<ResourceLocation>> get, BiFunction<T, Optional<ResourceLocation>, T> set) {
+        return new Field<>("whose (empty = the NPC's own)", Field.Kind.RESOURCE, List.of("@reputations"), v -> get.apply(v).map(Object::toString).orElse(""),
+                (v, s) -> set.apply(v, s.isBlank() ? Optional.empty() : Optional.ofNullable(ResourceLocation.tryParse(s.trim()))));
+    }
+
+    private static Optional<String> filled(String s) { return s.isBlank() ? Optional.empty() : Optional.of(s.trim()); }
+
+    private static Optional<Integer> whole(String s) {
+        try { return s.isBlank() ? Optional.empty() : Optional.of(Integer.parseInt(s.trim())); } catch (NumberFormatException e) { return Optional.empty(); }
+    }
+
+    private static String shown(Optional<Integer> n) { return n.map(String::valueOf).orElse(""); }
+
+    private static final QuestTarget SOMEWHERE = QuestTarget.at(0, 64, 0, Optional.empty(), QuestTarget.DEFAULT_RADIUS);
+
+    static {
+        List<String> levels = List.of("@reputation_levels");
+        condition(ConditionTypes.REPUTATION, "reputation", () -> new ReputationCondition(Optional.empty(), Optional.of("known"), Optional.empty(), Optional.empty(), Optional.empty()), Form.of(
+                reputation(ReputationCondition::reputation, (c, v) -> new ReputationCondition(v, c.level(), c.below(), c.min(), c.max())),
+                new Field<>("at least the level", Field.Kind.RESOURCE, levels, c -> c.level().orElse(""),
+                        (c, v) -> new ReputationCondition(c.reputation(), filled(v), c.below(), c.min(), c.max())),
+                new Field<>("and still below the level", Field.Kind.RESOURCE, levels, c -> c.below().orElse(""),
+                        (c, v) -> new ReputationCondition(c.reputation(), c.level(), filled(v), c.min(), c.max())),
+                new Field<>("at least so many points (empty = any)", Field.Kind.INT, List.of(), c -> shown(c.min()),
+                        (c, v) -> new ReputationCondition(c.reputation(), c.level(), c.below(), whole(v), c.max())),
+                new Field<>("at most so many points (empty = any)", Field.Kind.INT, List.of(), c -> shown(c.max()),
+                        (c, v) -> new ReputationCondition(c.reputation(), c.level(), c.below(), c.min(), whole(v)))));
+        condition(ConditionTypes.QUEST, "quest", () -> QuestCondition.of("quest", QuestCondition.State.ACTIVE), Form.of(
+                quest(QuestCondition::quest, (c, v) -> new QuestCondition(v, c.state(), c.step(), c.outcome(), c.objective())),
+                new Field<>("is", Field.Kind.ENUM, List.of("any", "available", "locked", "active", "ready", "completed", "failed"),
+                        c -> net.ledok.npcsld.util.Codecs.key(c.state()),
+                        (c, v) -> new QuestCondition(c.quest(), QuestCondition.State.valueOf(v.toUpperCase(java.util.Locale.ROOT)), c.step(), c.outcome(), c.objective())),
+                new Field<>("in the step (empty = any)", Field.Kind.INT, List.of(), c -> shown(c.step()),
+                        (c, v) -> new QuestCondition(c.quest(), c.state(), whole(v), c.outcome(), c.objective())),
+                new Field<>("completed with the ending (empty = any)", Field.Kind.RESOURCE, List.of("@quest_outcomes"), c -> c.outcome().orElse(""),
+                        (c, v) -> new QuestCondition(c.quest(), c.state(), c.step(), filled(v), c.objective())),
+                new Field<>("with this objective done, by its id (empty = any)", Field.Kind.TEXT, List.of(), c -> c.objective().orElse(""),
+                        (c, v) -> new QuestCondition(c.quest(), c.state(), c.step(), c.outcome(), filled(v)))));
+        condition(ConditionTypes.NEAR, "at a place / beside an NPC", () -> new NearCondition(SOMEWHERE), Form.of(
+                target("where", false, c -> Optional.of(c.at()), (c, v) -> v.map(NearCondition::new).orElse(c))));
+        condition(ConditionTypes.KILL, "kill in a certain way (quests)", () -> new KillCondition(
+                        EntityKilledCondition.parseOrError("minecraft:zombie").result(), 1, Optional.empty(), Optional.empty(), 0, KillCondition.Time.ANY, false), Form.of(
+                new Field<>("entity or #tag (empty = anything)", Field.Kind.RESOURCE, List.of("@entity_types"),
+                        c -> c.entity().map(e -> new EntityKilledCondition(e, 1).entityString()).orElse(""),
+                        (c, v) -> v.isBlank() ? new KillCondition(Optional.empty(), c.amount(), c.weapon(), c.at(), c.distance(), c.time(), c.oneLife())
+                                : EntityKilledCondition.parseOrError(v.trim()).result().map(e -> new KillCondition(Optional.of(e), c.amount(), c.weapon(), c.at(), c.distance(), c.time(), c.oneLife())).orElse(c)),
+                new Field<>("how many", Field.Kind.INT, List.of(), c -> String.valueOf(c.amount()),
+                        (c, v) -> new KillCondition(c.entity(), Math.max(1, Parse.intOr(v, c.amount())), c.weapon(), c.at(), c.distance(), c.time(), c.oneLife())),
+                new Field<>("with this in hand (empty = anything)", Field.Kind.ITEM, List.of(),
+                        c -> c.weapon().map(e -> new ItemCondition(e, 1, false, Optional.empty()).itemString()).orElse(""),
+                        (c, v) -> v.isBlank() ? new KillCondition(c.entity(), c.amount(), Optional.empty(), c.at(), c.distance(), c.time(), c.oneLife())
+                                : ItemCondition.parseItem(v.trim()).map(e -> new KillCondition(c.entity(), c.amount(), Optional.of(e), c.at(), c.distance(), c.time(), c.oneLife())).orElse(c)),
+                new Field<>("from at least so many blocks away", Field.Kind.FLOAT, List.of(), c -> String.valueOf(c.distance()),
+                        (c, v) -> new KillCondition(c.entity(), c.amount(), c.weapon(), c.at(), Math.max(0, Math.min(512, Parse.doubleOr(v, c.distance()))), c.time(), c.oneLife())),
+                new Field<>("time of day", Field.Kind.ENUM, List.of("any", "day", "night"), c -> net.ledok.npcsld.util.Codecs.key(c.time()),
+                        (c, v) -> new KillCondition(c.entity(), c.amount(), c.weapon(), c.at(), c.distance(), KillCondition.Time.valueOf(v.toUpperCase(java.util.Locale.ROOT)), c.oneLife())),
+                new Field<>("in one life: a death starts the count anew", Field.Kind.BOOL, List.of(), c -> String.valueOf(c.oneLife()),
+                        (c, v) -> new KillCondition(c.entity(), c.amount(), c.weapon(), c.at(), c.distance(), c.time(), Boolean.parseBoolean(v))),
+                target("standing at", true, KillCondition::at, (c, v) -> new KillCondition(c.entity(), c.amount(), c.weapon(), v, c.distance(), c.time(), c.oneLife()))));
+        condition(ConditionTypes.HOLD, "hold a place (quests)", () -> new HoldCondition(SOMEWHERE, 30, false), Form.of(
+                new Field<>("for so many seconds", Field.Kind.INT, List.of(), c -> String.valueOf(c.seconds()),
+                        (c, v) -> new HoldCondition(c.at(), Math.max(1, Math.min(36000, Parse.intOr(v, c.seconds()))), c.reset())),
+                new Field<>("leaving starts it anew (else it waits)", Field.Kind.BOOL, List.of(), c -> String.valueOf(c.reset()),
+                        (c, v) -> new HoldCondition(c.at(), c.seconds(), Boolean.parseBoolean(v))),
+                target("where", false, c -> Optional.of(c.at()), (c, v) -> new HoldCondition(v.orElse(c.at()), c.seconds(), c.reset()))));
+        condition(ConditionTypes.STASH, "hide an item somewhere (quests)", () -> new StashCondition(SOMEWHERE,
+                        com.mojang.datafixers.util.Either.right(BuiltInRegistries.ITEM.wrapAsHolder(Items.PAPER)), 1, false, Optional.empty(), 3), Form.of(
+                new Field<>("item (or #tag)", Field.Kind.ITEM, List.of(), StashCondition::itemString,
+                        (c, v) -> ItemCondition.parseItem(v.trim()).map(e -> new StashCondition(c.at(), e, c.count(), c.matchData(), c.data(), c.seconds())).orElse(c)),
+                new Field<>("count", Field.Kind.INT, List.of(), c -> String.valueOf(c.count()),
+                        (c, v) -> new StashCondition(c.at(), c.item(), Math.max(1, Parse.intOr(v, c.count())), c.matchData(), c.data(), c.seconds())),
+                new Field<>("crouching there for so many seconds", Field.Kind.INT, List.of(), c -> String.valueOf(c.seconds()),
+                        (c, v) -> new StashCondition(c.at(), c.item(), c.count(), c.matchData(), c.data(), Math.max(1, Math.min(600, Parse.intOr(v, c.seconds()))))),
+                new Field<>("must match item data (components)", Field.Kind.BOOL, List.of(), c -> String.valueOf(c.matchData()),
+                        (c, v) -> new StashCondition(c.at(), c.item(), c.count(), Boolean.parseBoolean(v), c.data(), c.seconds())),
+                new Field<>("data (picker fills it; JSON patch)", Field.Kind.JSON, List.of(), c -> c.data().map(Forms::patchToJson).orElse(""),
+                        (c, v) -> new StashCondition(c.at(), c.item(), c.count(), c.matchData(), patchFromJson(v), c.seconds())),
+                target("where", false, c -> Optional.of(c.at()), (c, v) -> new StashCondition(v.orElse(c.at()), c.item(), c.count(), c.matchData(), c.data(), c.seconds()))));
+        condition(ConditionTypes.EVENT, "something you announce (quests)", () -> new EventCondition("event", 1), Form.of(
+                new Field<>("its name (told by the action 'announce', /npcs_ld quests event, or a mod)", Field.Kind.TEXT, List.of(), EventCondition::event,
+                        (c, v) -> new EventCondition(v.trim(), c.amount())),
+                new Field<>("how many times", Field.Kind.INT, List.of(), c -> String.valueOf(c.amount()),
+                        (c, v) -> new EventCondition(c.event(), Math.max(1, Parse.intOr(v, c.amount()))))));
+
+        action(ActionTypes.REPUTATION, "change reputation", () -> new ReputationAction(Optional.empty(), ReputationAction.Op.ADD, 25, true), Form.of(
+                reputation(ReputationAction::reputation, (a, v) -> new ReputationAction(v, a.op(), a.amount(), a.ties())),
+                new Field<>("do", Field.Kind.ENUM, List.of("add", "set"), a -> net.ledok.npcsld.util.Codecs.key(a.op()),
+                        (a, v) -> new ReputationAction(a.reputation(), ReputationAction.Op.valueOf(v.toUpperCase(java.util.Locale.ROOT)), a.amount(), a.ties())),
+                new Field<>("points (negative = less)", Field.Kind.INT, List.of(), a -> String.valueOf(a.amount()),
+                        (a, v) -> new ReputationAction(a.reputation(), a.op(), Parse.intOr(v, a.amount()), a.ties())),
+                new Field<>("friends and rivals hear of it", Field.Kind.BOOL, List.of(), a -> String.valueOf(a.ties()),
+                        (a, v) -> new ReputationAction(a.reputation(), a.op(), a.amount(), Boolean.parseBoolean(v)))));
+        action(ActionTypes.QUEST, "take / fail / forget a quest", () -> new QuestAction("quest", QuestAction.Op.TAKE), Form.of(
+                quest(QuestAction::quest, (a, v) -> new QuestAction(v, a.op())),
+                new Field<>("do", Field.Kind.ENUM, List.of("take", "fail", "forget"), a -> net.ledok.npcsld.util.Codecs.key(a.op()),
+                        (a, v) -> new QuestAction(a.quest(), QuestAction.Op.valueOf(v.toUpperCase(java.util.Locale.ROOT))))));
+        action(ActionTypes.QUEST_DELIVER, "hand over quest items", () -> new QuestDeliverAction("quest"), Form.of(
+                quest(QuestDeliverAction::quest, (a, v) -> new QuestDeliverAction(v))));
+        action(ActionTypes.QUEST_EVENT, "announce something to quests", () -> new QuestEventAction("event", 1), Form.of(
+                new Field<>("its name", Field.Kind.TEXT, List.of(), QuestEventAction::event, (a, v) -> new QuestEventAction(v.trim(), a.amount())),
+                new Field<>("how many times", Field.Kind.INT, List.of(), a -> String.valueOf(a.amount()),
+                        (a, v) -> new QuestEventAction(a.event(), Math.max(1, Parse.intOr(v, a.amount()))))));
+    }
+
     static {
         STACK_APPLY.put(ConditionTypes.ITEM, (v, s) -> {
             ItemCondition c = (ItemCondition) v;
             return new ItemCondition(BuiltInRegistries.ITEM.wrapAsHolder(s.getItem()), c.count(), c.matchData(), safePatch(s));
+        });
+        STACK_APPLY.put(ConditionTypes.STASH, (v, s) -> {
+            StashCondition c = (StashCondition) v;
+            return new StashCondition(c.at(), com.mojang.datafixers.util.Either.right(BuiltInRegistries.ITEM.wrapAsHolder(s.getItem())),
+                    c.count(), c.matchData(), safePatch(s), c.seconds());
         });
         STACK_APPLY.put(ActionTypes.GIVE_ITEM, (v, s) -> {
             GiveItemAction a = (GiveItemAction) v;
@@ -498,7 +639,8 @@ public final class Forms {
 
     /** Types whose item field also accepts {@code #tag} ids (the picker then offers item tags too). */
     public static boolean supportsTags(Object typeKey) {
-        return typeKey == ConditionTypes.ITEM || typeKey == ConditionTypes.EQUIPMENT || typeKey == ActionTypes.CLEAR_ITEM;
+        return typeKey == ConditionTypes.ITEM || typeKey == ConditionTypes.EQUIPMENT || typeKey == ActionTypes.CLEAR_ITEM
+                || typeKey == ConditionTypes.STASH || typeKey == ConditionTypes.KILL;
     }
 
     private static final com.google.gson.Gson COMPACT = new com.google.gson.Gson();

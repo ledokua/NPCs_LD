@@ -13,13 +13,16 @@ public final class JournalKeys {
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         QuestMarks.tick();
-        while (NpcsLdKeys.TOGGLE_TRACKER.consumeClick()) toggle(mc);
+        while (NpcsLdKeys.TOGGLE_TRACKER.consumeClick()) if (there()) toggle(mc);
         while (NpcsLdKeys.JOURNAL.consumeClick()) {
-            if (mc.screen != null || mc.player == null) continue;
+            if (mc.screen != null || mc.player == null || !there()) continue;
             if (Screen.hasShiftDown()) toggle(mc);
             else mc.setScreen(new QuestJournalScreen());
         }
     }
+
+    /** On a server without quests and reputations the keys do nothing: there is no journal to open. */
+    private static boolean there() { return ClientJournal.kept() || !ClientStandings.all().isEmpty(); }
 
     /**
      * The journal's key as the player should read it. A Cyrillic layout names J with its own letter, which looks just

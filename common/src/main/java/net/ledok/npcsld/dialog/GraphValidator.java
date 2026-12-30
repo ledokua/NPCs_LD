@@ -141,6 +141,7 @@ public final class GraphValidator {
 
         // Per-node checks.
         for (GraphNode n : nodes.values()) {
+            net.ledok.npcsld.quest.QuestChecks.node(g, n, (severity, message) -> out.add(new Problem(severity, n.id(), path, message)));
             // Where a text is shown decides what a sized placeholder does: a line of its own in wrapped dialog text, inline
             // in one-line text, nothing in vanilla chat (where items become names and images cannot show at all).
             var wrapped = net.ledok.npcsld.util.PlaceholderArgs.Surface.BLOCKS;

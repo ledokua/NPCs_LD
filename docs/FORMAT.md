@@ -6,7 +6,7 @@ code: when a codec field, default or validation changes, change it here too. `Fo
 skeleton — vanilla type ids both ways and every codec field key named in its section — so a missing type
 or field fails the build; defaults, ranges and prose remain on the author's honor.
 
-Three parts: dialog graph format, condition/action types, NPC presets & commands.
+Four parts: dialog graph format, condition/action types, NPC presets & commands, quests & reputation.
 
 # Part 1 — Dialog graph JSON
 
@@ -235,6 +235,76 @@ Ports: in `in`; out `out1`..`out<exits>` plus spare `out<exits+1>` (all single).
 
 Ports: in `in1`..`in<inputs>` plus spare `in<inputs+1>` (flow, multi each); out `next` (single). There is **no** port named `in` — edges into a merge must set `"to_port": "in1"` etc. Entry edges may target a merge.
 
+### `npcs_ld:quest_start` — takes a quest, and is its step 1
+
+A quest is the set of nodes that name the same `quest`, in any dialogs. A player's place in it is the dialog flag of that name: the step's number, then `completed` or `failed`.
+
+| key | type | required | default |
+|---|---|---|---|
+| `quest` | string `[a-z0-9_.-]{1,64}`, not `completed`/`failed` | yes | — |
+| `title` | Markdown string | no | `""` (the journal shows the id + WARNING) |
+| `category` | string | no | `"side"`; the heading in the journal: `story`, `side`, `event`, `contract`, or any word (lang key `npcs_ld.quest_category.<word>`) |
+| `icon` | item id | no | absent = by category |
+| `ahead` | `"usual"` \| `"secret"` \| `"open"` | no | `"usual"`: on the journal's map before the player comes to it as `shown.map` says; `"secret"` = not a trace, `"open"` = by its name as long as there is a map |
+| `branch` | string | no | `""`: the map shows it among the quests of the NPC it is taken from (of the quest before it, when no NPC has its dialog); a word of your own gathers quests of several NPCs in one branch, named by the lang key `npcs_ld.quest_branch.<word>` or else by the word itself |
+| `text` | Markdown string | no | `""` = the journal keeps the last step's words |
+| `objectives` | list of objectives ([Part 4](#part-4--quests-and-reputation)) | no | `[]` = the way on leads through a conversation |
+| `mode` | `"all"` \| `"any"` \| `"in_order"` | no | `"all"`; optional objectives are never waited for |
+| `target` | target ([Part 4](#part-4--quests-and-reputation)) | no | absent; where to go while no objective says it better |
+| `after` | list of quest ids | no | `[]`; must be completed first |
+| `requires` | list of conditions | no | `[]`; must all hold for the quest to be taken |
+| `closes` | list of quest ids | no | `[]`; cannot go together with this one, both ways round: taking either fails the other if it is under way, and keeps it closed |
+| `time_limit` | int seconds ≥0 | no | `0` = none; counts only while the player is online |
+| `fail_on_death` | bool | no | `false` |
+| `repeat_after` | int seconds, or `-1` | no | `-1` = once only; real time from completing it |
+| `retry_after` | int seconds, or `-1` | no | `0` = at once; `-1` = never again after failing |
+| `consequences` | `"none"` \| `"direction"` \| `"numbers"` | no | `"direction"`: ▲/▼ without points; what players are told of a hand-in's effect on reputations before they choose |
+
+Ports: in `in`; out `next` (the player has the quest now, from this moment or before), `advanced`, `locked` (it cannot be taken), `failed` (time ran out, a death, a quest that closes it).
+`advanced` and `failed` are followed **by the quest itself**, wherever the player is and whoever they talk to. Actions there run at once; a line shows pinned and passes by itself unless the node sets its own `presentation` or has options, and waits if the player is in another conversation.
+
+### `npcs_ld:quest_step`
+
+| key | type | required | default |
+|---|---|---|---|
+| `quest` | string | yes | — |
+| `step` | int 2..9999 | yes | — |
+| `back` | bool | no | `false` = a player already past this step stays there |
+| `text` | Markdown string | no | `""` = the journal keeps the last step's words |
+| `objectives` | list of objectives ([Part 4](#part-4--quests-and-reputation)) | no | `[]` = the way on leads through a conversation |
+| `mode` | `"all"` \| `"any"` \| `"in_order"` | no | `"all"`; optional objectives are never waited for |
+| `target` | target ([Part 4](#part-4--quests-and-reputation)) | no | absent; where to go while no objective says it better |
+
+Ports: in `in`; out `next` (always), `advanced` (all is done; followed by the quest itself, once).
+Does nothing for a player who does not have the quest. A step whose `advanced` is not wired and that is not the last one tells the player to talk to whoever has the next step.
+
+### `npcs_ld:quest_end` — hands a quest in
+
+| key | type | required | default |
+|---|---|---|---|
+| `quest` | string | yes | — |
+| `outcome` | string | no | the node's `id`; the ending's name for `quest` conditions |
+| `text` | Markdown string | no | `""`; what the journal says from then on |
+| `reputation` | map reputation id → points | no | `{}`; friends' and rivals' shares come on top |
+| `take_items` | bool | no | `true` = items the objectives asked for are taken |
+| `needs_ready` | bool | no | `true`; `false` ends the quest whatever is left to do |
+| `recipient` | target | no | the NPC with this dialog |
+| `listed` | bool | no | `true`; `false` keeps the journal silent about this ending |
+| `from_step` | int 1..9999 | no | the quest's last step |
+
+Ports: in `in`; out `next` (completed here and now, once — rewards belong behind it), `not_ready`. A player who does not have the quest goes no further.
+A quest may have several endings, in the dialogs of several NPCs; the first one reached is the one. The journal reads the rewards from the `action` nodes behind `next`, through lines, up to the first fork.
+
+### `npcs_ld:quest_fail`
+
+| key | type | required | default |
+|---|---|---|---|
+| `quest` | string | yes | — |
+| `text` | Markdown string | no | `""`; why, for the journal |
+| `reputation` | map reputation id → points | no | `{}` |
+
+Ports: in `in`; out `next`. Fails the quest if it is under way.
+
 ### `npcs_ld:note`
 
 | key | type | required | default |
@@ -332,6 +402,7 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - more than one edge on a single output or single input
 - an action needs a permission level above what can be granted
 - a wait_for with more than one client-reported condition (key / screen)
+- a bad `quest` id; a `quest_step` with step 1; an objective whose condition only works in a conversation; a target that names nothing, or several things
 
 **WARNING** (never blocks):
 
@@ -339,6 +410,7 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - `auto_continue > 0` on a dialog that has `options` wired or whose `next` is unwired
 - wait_for: `success` unwired; `timeout_ticks > 0` with `timeout` unwired; no conditions
 - condition node holding a client-reported or wait-only condition (always false outside wait_for) — includes `talked_again`
+- quests: no `title`; `not_ready` unwired; `advanced` wired without objectives; only optional objectives; an objective nothing can put into words; `kill`, `hold`, `stash` or `event` outside an objective
 - pinned lines: `options` wired; or `auto_continue` 0 and `next` leads directly to another `dialog`
 - random output wired past its `weights`
 - split with no exits wired; split with >1 exits leading straight to a `dialog`
@@ -348,6 +420,8 @@ Enums (`lock_mode`, gate `mode`, wait_for `mode`, pin `kind`) are lowercase cons
 - input/output pins at root level; group with no pins
 - node unreachable via flow edges from any entry / passive_entry (root) or flow input pin (group). Exempt: notes, nodes whose outgoing edges carry booleans, bool pins.
 - text Markdown ([Text formatting](#text-formatting-markdown)): a color or size span never closed; a `{/}` closing nothing; a malformed `{#…}` color or `{size:…}`; a size outside 0.5–4; a heading, subtext or `{size:}` in option text, `speaker`, `progress_label` or `message.text` (drawn at normal size). Unclosed `*`/`**` markers are not reported (a literal star is normal text).
+
+`/npcs_ld quests check` and the editor's quest overview look at all dialogs together: quests nothing starts or ends, a step described twice, and names (quests, steps, endings, reputations, levels, dialogs) that do not exist.
 
 Not checked anywhere: unknown `style` ids (client warning at display time only).
 
@@ -421,6 +495,13 @@ Every key string is quoted exactly as the codec declares it.
 - `entity_killed` — **counting** `{"entity": "#minecraft:skeletons", "amount": 3}`.
 - `item_used` — **counting** `{"item": "minecraft:ender_eye", "amount": 1}`.
 - `damage_dealt` — **counting, wait-for-only** `{"entity": "minecraft:zombie", "hp": 20}`; `entity` optional; `hp` 1–100000000 required (after armor; tallied in tenths).
+- `reputation` — `{"reputation": "world:smith", "level": "trusted", "below": "honored", "min": 0, "max": 500}`; all optional: at least `level`, not yet `below`, and `min`–`max` points. Without `reputation` it is the one of the NPC being talked to. An unknown reputation or level never passes.
+- `quest` — `{"quest": "lost_iron", "state": "ready", "step": 2, "outcome": "mayor", "objective": "thieves"}`; `quest` required; `state`: `any` (default), `available`, `locked`, `active`, `ready` (can be handed in), `completed`, `failed`; `step` = exactly in it, `outcome` = completed with that ending, `objective` = the objective with that `id` was done.
+- `near` — `{"at": {"x": 10, "y": 64, "z": -3, "radius": 8}}` the player is at a target ([Part 4](#part-4--quests-and-reputation)).
+- `kill` — **quest objectives only** `{"entity": "#minecraft:illager", "amount": 3, "weapon": "minecraft:bow", "at": <target>, "distance": 30.0, "time": "night", "one_life": false}`; all optional; `entity`/`weapon` id or `#tag`; `at` = where the player stands; `distance` 0–512 blocks at least; `time`: `any` (default), `day`, `night`; `one_life` = a death starts the count anew.
+- `hold` — **quest objectives only** `{"at": <target>, "seconds": 30, "reset": false}`; `seconds` 1–36000; `reset` = leaving starts it anew, otherwise it only stands still.
+- `stash` — **quest objectives only** `{"at": <target>, "item": "minecraft:map", "count": 1, "match_data": false, "data": {}, "seconds": 3}`: crouch there with the items for `seconds` (1–600), and they are gone. No block is touched.
+- `event` — **quest objectives only** `{"event": "bridge_repaired", "amount": 1}`: told by the `quest_event` action, `/npcs_ld quests event`, or `Quests.event` from another mod.
 
 ## 2. Vanilla actions (`npcs_ld:*`)
 
@@ -438,6 +519,10 @@ Every key string is quoted exactly as the codec declares it.
 - `flag` — `{"op": "set", "key": "bram_quest", "value": "started"}`; `op`: `set` (default), `add`, `subtract`, `clear`; `value` default `"true"`.
 - `close_screen` — closes the player's current client screen, never the dialog.
 - `heal` — `{"mode": "heal", "percent": 50.0, "of": "max_hp"}`; `mode`: `heal` | `damage`; `of`: `max_hp` | `current_hp`.
+- `reputation` — `{"reputation": "world:smith", "op": "add", "amount": 25, "ties": true}`; `op`: `add` (default) | `set`; `amount` required, may be negative; without `reputation` it is the NPC's own; `ties: false` keeps friends and rivals out of it.
+- `quest` — `{"quest": "lost_iron", "op": "take"}`; `op`: `take` (default; only if it can be taken), `fail`, `forget` (as if never heard of).
+- `quest_deliver` — `{"quest": "lost_iron"}` takes what the player has of what the step's `hand_in` objectives still want.
+- `quest_event` — `{"event": "bridge_repaired", "amount": 1}` counts for the `event` objectives of this player.
 
 ## 3. Compat (registered only when the mod is present)
 
@@ -537,6 +622,8 @@ Equipment items (vanilla `ArmorItems`/`HandItems` NBT — presets carry only `hi
 | `no_gravity` / `silent` | bool | `false` | |
 | `hidden_equipment` | list of slots | `[]` | `head chest legs feet mainhand offhand`; `body` and unknown names are codec errors. Items stay on the entity. |
 | `mob_model` | ResourceLocation | absent | Render as this living entity type; equipment, rotation and scale carry over. |
+| `reputation` | ResourceLocation | absent | Whose regard this NPC speaks for ([Part 4](#part-4--quests-and-reputation)). Absent: conversations with it change and ask nothing of the kind by themselves. |
+| `visible_when` | list of conditions | `[]` | It is there only for players all of them hold for: the others neither see nor can click it. Operators in creative see everybody. |
 
 Not in NpcData: attributes other than scale (health 20, speed 0.25, knockback resistance 1 fixed), AI, equipment items.
 
@@ -559,6 +646,9 @@ Not in NpcData: attributes other than scale (health 20, speed 0.25, knockback re
 /npcs_ld npc set <npc> model auto|classic|slim
 /npcs_ld npc set <npc> dialog <id> | none
 /npcs_ld npc set <npc> style <id> | none
+/npcs_ld npc set <npc> reputation <id> | none
+/npcs_ld npc set <npc> visible_when always | <conditions>  one condition or a list, as JSON
+/npcs_ld npc find [text]                             where NPCs stand; looks in names, dialogs, reputations
 /npcs_ld npc set <npc> invulnerable|namevisible true|false
 /npcs_ld npc set <npc> scale <0.1..10>
 /npcs_ld npc export <npc> <preset> [world]           ResourceLocation arg (subfolders OK); default → config, `world` → world folder
@@ -568,6 +658,67 @@ Not in NpcData: attributes other than scale (health 20, speed 0.25, knockback re
 /npcs_ld editor <id>
 /npcs_ld talk <id> [player]
 /npcs_ld flags list [player] | set <player> <key> <value…> | clear <player> <key> | reset <player>
+/npcs_ld quests list | check | reload | info <quest> [player]
+/npcs_ld quests take|fail|forget <players> <quest>   take: whatever the quest requires
+/npcs_ld quests step <players> <quest> <step>
+/npcs_ld quests complete <players> <quest> [ending]  without the dialog's rewards
+/npcs_ld quests event <players> <event> [times]
+/npcs_ld quests settings [key] [value]               quests.json by its keys: rules.ties, shown.available…
+/npcs_ld quests editor                               the overview of quests, reputations and settings
+/npcs_ld reputation list [player] | get <player> <id> | reload
+/npcs_ld reputation add|set <players> <id> <points>  | clear <players> <id>
 ```
 
 No command exists for poses (removed — use the pose editor or the `set_pose` action), `no_gravity`, `silent`, `hidden_equipment`, `mob_model`, or equipment items — editor or `/data modify entity <npc> NpcData.<key> set value …` only. Interaction: right-click = talk; crouch + right-click (op 2) or the `npcs_ld:npc_wand` = editor. Entity id `npcs_ld:npc` (NBT key `NpcData`); items `npcs_ld:npc_spawn_egg`, `npcs_ld:npc_wand`.
+
+# Part 4 — Quests and reputation
+
+The quest nodes are in Part 1 §5, the conditions and actions in Part 2. A worked example is in `docs/examples/datapack`: the smith's quest `lost_iron`, which may also be handed to the mayor, the smith's rival.
+
+## 1. Objective
+
+```json
+{ "condition": { "type": "npcs_ld:item", "item": "minecraft:iron_ingot", "count": 8 },
+  "text": "Bring the iron", "id": "iron", "optional": false, "hidden": false, "hand_in": false, "target": { "dialog": "world:smith" } }
+```
+
+- `condition` (required) — any condition that makes sense outside a conversation (not `talking`, `talked_again`, `npc_distance`, `key`, `screen_open`, `part_shown`). Counting ones show their count, from the moment the step begins (`item` counts what the player has).
+- `text` — left out, it is made up from the condition ("Bring: 8 × Iron Ingot") in the player's language.
+- `id` — for `quest` conditions to ask after it. `optional` — not waited for. `hidden` — not listed until done.
+- `hand_in` — for `item`: given away bit by bit, with `quest_deliver` or at the end, and what was given stays given. In a step with `advanced` wired only what was given counts; in the last one, what the player carries does too.
+- Once done, an objective stays done, except `item` without `hand_in` and `flag`.
+
+## 2. Target
+
+One of: `{"x": 10.5, "y": 64, "z": -3, "dimension": "minecraft:the_nether"}` (`dimension` default overworld), `{"npc": "<uuid>"}`, `{"dialog": "world:smith"}` (whichever NPC speaks that dialog; the nearest of several). `radius` (0.5–1024, default 4) is how near counts as being there.
+
+## 3. Reputation files
+
+`data/<ns>/npc_reputations/<name>.json` → `<ns>:<name>`, `config/npcs_ld/reputations/**` → `config:…`, `<world>/data/npcs_ld/reputations/**` → `world:…`. An NPC belongs to one through `NpcData.reputation`.
+
+```json
+{ "title": "The smith", "description": "Everybody at the forge.", "icon": "minecraft:anvil", "min": -1000, "max": 1000, "start": 0,
+  "levels": [ { "id": "cold", "at": -1000, "title": "Cold", "color": "#d9534f" }, { "id": "warm", "at": 100, "title": "Warm", "color": "#7fc97f" } ],
+  "ties": [ { "reputation": "world:mayor", "share": -0.5 } ], "show": "known", "numbers": true }
+```
+
+- `title` required, the rest optional. `levels` default to `hostile` −1000, `wary` −300, `neutral` −50, `known` 150, `trusted` 450, `honored` 800.
+- `ties`: that share of every change here is added there. Below zero is a **rival**, offended by what this one gains (its losses don't please it); above zero a **friend**, who shares both. One step only.
+- `show`: `known` (in the journal once the player spoke to one of them, or the number changed), `always`, `never`. `numbers: false` shows the level alone.
+
+## 4. `config/npcs_ld/quests.json`
+
+The server's switches; a missing key keeps the value below, a missing file is the same as this one. The editor's **Quest settings** writes it.
+
+```json
+{ "quests": true, "reputation": true,
+  "rules": { "ties": true, "time_limits": true, "fail_on_death": true, "closes": true, "repeats": true },
+  "shown": { "journal": true, "available": true, "failed": true, "recipients": true, "consequences": "direction", "option_hints": true, "notices": true, "distances": true, "map": "next" },
+  "npc_visibility": true, "share_kills": 0 }
+```
+
+`shown.consequences`, when present, takes the place of what each quest says. `shown.map` is what the journal's map tells of quests the player has not come to: `"off"` = no map, `"known"` = only the quests in the journal anyway, `"next"` = those right after them too, as `???`, `"all"` = every quest by its name. The map is a page of the journal once some quest comes `after` another. `share_kills` is a radius in blocks within which players share a kill. `npc_visibility: false` shows every NPC to everybody whatever its `visible_when`.
+
+## 5. Templates
+
+`data/<ns>/quest_templates/<name>.json` and `config/npcs_ld/quest_templates/**`: `{"title": …, "description": …, "quest": "new_quest", "graph": <DialogGraph>}`. The editor puts the graph's nodes into the open dialog and `quest` is replaced by the author's id.

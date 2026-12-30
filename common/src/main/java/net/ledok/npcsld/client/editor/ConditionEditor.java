@@ -43,7 +43,7 @@ public final class ConditionEditor {
 
         Stack stack = Stack.vertical().spacing(4).padding(2);
         float inner = w - 16 - 10;
-        Body body = new Body(canvas, stack, inner, index, get, set);
+        Body body = new Body(canvas, stack, inner, index, get, set, () -> {});
         body.build();
         ScrollPanel scroll = new ScrollPanel(w - 16, h - 52, stack);
         popup.add(scroll).at(8, 24);
@@ -52,22 +52,25 @@ public final class ConditionEditor {
     }
 
     /** Rebuildable form body (type changes swap the parameter fields). */
-    private static final class Body {
+    static final class Body {
         private final VectorCanvas canvas;
         private final Stack stack;
         private final float inner;
         private final int index;
         private final Supplier<List<Condition>> get;
         private final BiConsumer<List<Condition>, Object> set;
+        private final Runnable onBuilt;
 
+        /** @param onBuilt after every rebuild, for a form that holds this one */
         Body(VectorCanvas canvas, Stack stack, float inner, int index, Supplier<List<Condition>> get,
-             BiConsumer<List<Condition>, Object> set) {
+             BiConsumer<List<Condition>, Object> set, Runnable onBuilt) {
             this.canvas = canvas;
             this.stack = stack;
             this.inner = inner;
             this.index = index;
             this.get = get;
             this.set = set;
+            this.onBuilt = onBuilt;
         }
 
         private Condition condition() {
@@ -120,6 +123,7 @@ public final class ConditionEditor {
                 stack.item(raw);
             }
             stack.layout();
+            onBuilt.run();
         }
     }
 }

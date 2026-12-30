@@ -108,9 +108,51 @@ public final class GraphEditorScreen extends CanvasScreen {
         equipPanel.visible(false);
         equipPanel.onBack(() -> setMode(Mode.NPC));
         model.onChange(this::refreshStatus);
+        QuestLibrary.init();
+        QuestLibrary.refresh(); // for the pickers
+        focus = QuestLibrary.takeFocus(model.id()).orElse(null);
+        insert = QuestLibrary.takeInsert(model.id()).orElse(null);
         refreshStatus();
         layoutPanels();
     }
+
+    /** Where to look once the screen has its size. */
+    private @Nullable QuestLibrary.Place focus;
+    private @Nullable String insert;
+
+    /** Offer the ready quests, to go under what is there already. */
+    void insertQuest(String quest) {
+        setMode(Mode.GRAPH);
+        model.exitTo(0);
+        QuestTemplatePopup.insertBelow(canvas(), view, quest);
+    }
+
+    ResourceLocation dialogId() { return model.id(); }
+    int npcId() { return npcEntityId; }
+    boolean unsaved() { return model.isDirty(); }
+
+    /** Open a node's level and show it. */
+    void goTo(List<String> path, String node) {
+        setMode(Mode.GRAPH);
+        model.exitTo(0);
+        for (String g : path) model.enter(g);
+        if (model.graph().node(node) == null) return;
+        view.openNode(node);
+        view.focusNode(node);
+    }
+
+    void say(boolean ok, Component text) {
+        status.text((ok ? "§a" : "§c") + text.getString());
+        statusHold = System.currentTimeMillis() + 4000;
+    }
+
+    /** The quest nodes of the dialog being edited, saved or not. */
+    static List<net.ledok.npcsld.dialog.node.QuestNode> openQuestNodes() {
+        return current == null ? List.of() : QuestLibrary.nodes(current.model.root());
+    }
+
+    static java.util.Optional<ResourceLocation> openDialog() { return java.util.Optional.ofNullable(current).map(GraphEditorScreen::dialogId); }
+    static java.util.Optional<net.ledok.npcsld.npc.NpcEntity> openNpc() { return java.util.Optional.ofNullable(current).map(GraphEditorScreen::npcEntity); }
 
     private static final float RIGHT_GROUP = 84 + 4 + 20 + 4 + 20 + 4; // Problems, ≡, ✕ and gaps
     private static final ResourceLocation STEVE_SKIN = ResourceLocation.withDefaultNamespace("textures/entity/player/wide/steve.png");
@@ -211,6 +253,16 @@ public final class GraphEditorScreen extends CanvasScreen {
         crumbs.at(titleX() + title.width(), 0);
         layoutStatus();
         layoutPanels();
+        if (focus != null) {
+            QuestLibrary.Place at = focus;
+            focus = null;
+            goTo(at.path(), at.node());
+        }
+        if (insert != null) {
+            String quest = insert;
+            insert = null;
+            insertQuest(quest);
+        }
     }
 
     private float titleX() { return npcAttached ? 26 : 4; }
@@ -255,7 +307,7 @@ public final class GraphEditorScreen extends CanvasScreen {
 
     /** The ≡ panel: undo/redo, file actions and settings. Everything else lives on shortcuts (see Keys). */
     private void menuPanel() {
-        float w = 130, h = 8 + 18 * (npcAttached ? 8 : 7);
+        float w = 130, h = 8 + 18 * (npcAttached ? 9 : 8);
         var panel = new net.ledok.vectorlib.client.canvas.CanvasGroup();
         panel.at(width - w - 4, TOOLBAR + 2);
         panel.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(net.ledok.vectorlib.client.canvas.Stroke.of(0xFF55606E, 1)));
@@ -273,6 +325,7 @@ public final class GraphEditorScreen extends CanvasScreen {
         y = menuItem(panel, w, y, EditorIcons.EXPORT, "Save as…", this::saveAs);
         y = menuItem(panel, w, y, EditorIcons.IMPORT, "Load…", this::loadDialog);
         if (npcAttached) y = menuItem(panel, w, y, EditorIcons.EXPORT, "NPC preset…", this::saveNpcPreset);
+        y = menuItem(panel, w, y, EditorIcons.INFO, "Quests…", () -> QuestStudioScreen.open(this, ""));
         y = menuItem(panel, w, y, EditorIcons.OPTIONS, "Settings", this::editorSettings);
         y = menuItem(panel, w, y, EditorIcons.INFO, "Keys", () -> KeyReference.open(canvas, width, height));
         menuItem(panel, w, y, null, "Close editor", this::onClose);

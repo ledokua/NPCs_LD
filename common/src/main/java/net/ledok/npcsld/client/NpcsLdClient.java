@@ -14,6 +14,7 @@ public final class NpcsLdClient {
         ClientDialogState.tickOverlay(partialTick);
         net.ledok.npcsld.client.npc.NpcBubbles.tick();
         net.ledok.npcsld.client.quest.QuestTrackerHud.frame();
+        net.ledok.npcsld.client.quest.QuestNotices.frame();
     }
 
     /**

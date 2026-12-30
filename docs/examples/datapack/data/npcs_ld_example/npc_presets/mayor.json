@@ -1,0 +1,15 @@
+{
+  "comment": "Spawn with: /npcs_ld npc spawn preset npcs_ld_example:mayor",
+  "npc": {
+    "name": "{#ffd166}Mayor{/}",
+    "name_visible": true,
+    "skin": {
+      "type": "default",
+      "name": "makena"
+    },
+    "dialog": "npcs_ld_example:mayor",
+    "reputation": "npcs_ld_example:mayor",
+    "style": "npcs_ld:parchment",
+    "invulnerable": true
+  }
+}

@@ -118,6 +118,7 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
         });
         problems = all;
         problems.forEach(DialogManager::log);
+        net.ledok.npcsld.quest.QuestIndex.get().problems().forEach(p -> NpcsLd.LOGGER.warn("Quest {}", p));
         NpcsLd.LOGGER.info("Checked {} dialog graph(s) with item tags loaded, {} with problems", graphs.size(), problems.size());
     }
 
@@ -138,6 +139,8 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
         local += scanFolder(configDialogsDir, CONFIG_NAMESPACE, all, checkTags);
         local += scanFolder(worldDialogsDir, WORLD_NAMESPACE, all, checkTags);
         graphs = Collections.unmodifiableMap(all);
+        net.ledok.npcsld.quest.QuestIndex.rebuild(graphs);
+        if (checkTags) net.ledok.npcsld.quest.QuestIndex.get().problems().forEach(p -> NpcsLd.LOGGER.warn("Quest {}", p));
         if (checkTags) {
             NpcsLd.LOGGER.info("Loaded {} dialog graph(s) ({} from datapacks, {} local), {} with problems",
                     graphs.size(), datapackGraphs.size(), local, problems.size());

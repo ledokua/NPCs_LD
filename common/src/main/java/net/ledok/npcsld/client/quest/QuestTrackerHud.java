@@ -35,8 +35,6 @@ import java.util.Map;
 public final class QuestTrackerHud {
     /** The panel's width in list units; one unit is a font pixel. */
     private static final float WIDTH = 176;
-    /** More quests than this wait in the journal, which the last line says. */
-    private static final int QUESTS = 3;
     /** How long a change keeps a quest up when the list only shows changes, and how long its line glows. */
     private static final long TAKEN_MS = 14_000, MOVED_MS = 7_000, GLOW_MS = 1_400;
     /** Chat lines the list keeps clear of when it stands on the chat's side. */
@@ -44,7 +42,7 @@ public final class QuestTrackerHud {
     /** The keys are named under the list for the first few quests ever taken. */
     static final int HINTS = 3;
 
-    private static final int GOLD = 0xFFFFD166, TEXT = 0xFFF4ECD8, DIM = 0xFFB9AD95, GREEN = 0xFF8FE070;
+    private static final int GOLD = 0xFFFFD166, TEXT = 0xFFF4ECD8, DIM = 0xFFB9AD95, GREEN = 0xFF8FE070, RED = 0xFFF08A78;
 
     /** What a frame changes without a rebuild: how far it is and which way. */
     private record Live(JournalEntry.Place place, TextNode metres, CanvasNode arrow, float right) {}
@@ -56,6 +54,8 @@ public final class QuestTrackerHud {
     private static CanvasOverlay.@Nullable Handle handle;
     private static @Nullable Key built;
     private static final List<Live> LIVE = new ArrayList<>();
+    /** The clocks of quests that can run out. */
+    private static final Map<TextNode, JournalEntry> CLOCKS = new HashMap<>();
     private static final List<CanvasNode> ITEMS = new ArrayList<>();
     /** Bars slide on from where they stood. */
     private static final Map<String, Float> BARS = new HashMap<>();
@@ -69,6 +69,7 @@ public final class QuestTrackerHud {
         canvas = null;
         built = null;
         LIVE.clear();
+        CLOCKS.clear();
         ITEMS.clear();
         BARS.clear();
         PRESENCE.snap(false);
@@ -127,6 +128,9 @@ public final class QuestTrackerHud {
     }
 
     /** One unit is a whole number of the window's own pixels (times the player's size), so the text stays sharp. */
+    /** How wide the list is on the screen, in GUI units. */
+    static float width() { return WIDTH * scale(); }
+
     static float scale() {
         var window = Minecraft.getInstance().getWindow();
         int pixels = Math.max(2, Math.round(window.getHeight() / 540f));
@@ -166,6 +170,26 @@ public final class QuestTrackerHud {
             Component text = distance(way);
             if (!text.equals(l.metres.text())) l.metres.text(text);
         }
+        CLOCKS.forEach((node, e) -> {
+            Component text = clock(e);
+            if (!text.equals(node.text())) node.text(text).color(hurry(e) ? RED : DIM);
+        });
+    }
+
+    /** "4:32 left"; empty for a quest without a deadline. */
+    static Component clock(JournalEntry e) {
+        var level = Minecraft.getInstance().level;
+        long left = level == null ? -1 : e.left(level.getGameTime());
+        if (left < 0) return Component.empty();
+        long s = (left + 19) / 20;
+        String time = s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
+        return Component.translatable("npcs_ld.journal.left", time);
+    }
+
+    /** Within the last minute. */
+    static boolean hurry(JournalEntry e) {
+        var level = Minecraft.getInstance().level;
+        return level != null && e.endsAt().isPresent() && e.left(level.getGameTime()) <= 1200;
     }
 
     /** "128 m", "nearby", "in another dimension"; empty when the place isn't known. */
@@ -183,17 +207,24 @@ public final class QuestTrackerHud {
      * @param notes how many of the quests keep the dim lines under their objectives
      * @param whole how many keep all their objectives; the rest name only the next one
      */
-    private record Detail(int quests, int notes, int whole) {}
+    record Detail(int quests, int notes, int whole) {}
 
-    private static final List<Detail> DETAILS = List.of(new Detail(QUESTS, QUESTS, QUESTS), new Detail(QUESTS, 1, QUESTS),
-            new Detail(QUESTS, 0, QUESTS), new Detail(QUESTS, 0, 1), new Detail(2, 0, 1), new Detail(1, 1, 1), new Detail(1, 0, 1));
+    /** For so many quests at most; the others wait in the journal, which the last line says. */
+    static List<Detail> details(int most) {
+        List<Detail> out = new ArrayList<>(List.of(new Detail(most, most, most), new Detail(most, 1, most), new Detail(most, 0, most), new Detail(most, 0, 1)));
+        for (int n = most - 1; n > 1; n--) out.add(new Detail(n, 0, 1));
+        out.add(new Detail(1, 1, 1));
+        out.add(new Detail(1, 0, 1));
+        return out;
+    }
 
     private static void build(Font font, List<JournalEntry> quests, boolean hint, int room, long ms) {
         if (canvas == null) canvas = VectorCanvas.create(WIDTH, 10);
         CanvasGroup body = null;
         float y = 0;
-        for (Detail detail : DETAILS) {
+        for (Detail detail : details(JournalPrefs.get().quests)) {
             LIVE.clear();
+            CLOCKS.clear();
             ITEMS.clear();
             canvas.clear();
             body = new CanvasGroup();
@@ -233,6 +264,11 @@ public final class QuestTrackerHud {
         if (change != null && change.quest()) glow(g, y, height, glow);
         g.add(title);
         y += height + 3;
+        if (e.endsAt().isPresent()) {
+            TextNode clock = g.add(TextNode.of(clock(e)).color(hurry(e) ? RED : DIM).shadow(true).at(20, y));
+            CLOCKS.put(clock, e);
+            y += 11;
+        }
         boolean ready = e.status() == JournalEntry.Status.READY;
         if (ready) {
             TextNode done = TextNode.of(Component.translatable("npcs_ld.journal.ready")).maxWidth((int) (WIDTH - 28)).color(GREEN).shadow(true).at(20, y);

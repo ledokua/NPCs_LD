@@ -23,6 +23,12 @@ public record XpAction(int amount, Unit unit) implements Action {
     public ActionType<?> type() { return ActionTypes.XP; }
 
     @Override
+    public void describeReward(java.util.List<net.minecraft.world.item.ItemStack> items, java.util.List<net.minecraft.network.chat.Component> notes) {
+        if (amount > 0) notes.add(net.minecraft.network.chat.Component.translatable(
+                unit == Unit.LEVELS ? "npcs_ld.quest.reward.levels" : "npcs_ld.quest.reward.xp", amount));
+    }
+
+    @Override
     public void execute(DialogContext ctx) {
         if (unit == Unit.LEVELS) ctx.player().giveExperienceLevels(amount);
         else ctx.player().giveExperiencePoints(amount);

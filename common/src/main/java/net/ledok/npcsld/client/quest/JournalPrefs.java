@@ -34,7 +34,13 @@ public final class JournalPrefs {
         int size = 100;
         /** How dark the panel behind the text is, in percent. */
         int backdrop = 55;
+        /** How many quests the list names at most. */
+        int quests = 3;
         boolean marks = true;
+        /** Quests completed and failed, and changes of reputation, at the top of the screen. */
+        boolean notices = true;
+        /** The map keeps the quests that are over. */
+        boolean mapFinished = true;
         /** Quests the player took off the screen; everything else taken is on it. */
         Set<String> unpinned = new LinkedHashSet<>();
         /** How many times the key hint under the list has been seen. */
@@ -44,6 +50,8 @@ public final class JournalPrefs {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     /** Taken-off quests remembered at most: finished ones are forgotten only while their quest is in the journal. */
     private static final int UNPINNED_MAX = 200;
+
+    static final int QUESTS_MAX = 8;
 
     private static Data data;
     /** What "show" returns to after the hide key. */
@@ -76,6 +84,7 @@ public final class JournalPrefs {
         if (d.side == null) d.side = Side.LEFT;
         if (d.unpinned == null) d.unpinned = new LinkedHashSet<>();
         d.top = Mth.clamp(d.top, 0, 70);
+        d.quests = Mth.clamp(d.quests, 1, QUESTS_MAX);
         d.size = Mth.clamp(d.size, 60, 160);
         d.backdrop = Mth.clamp(d.backdrop, 0, 100);
         return d;
@@ -105,7 +114,10 @@ public final class JournalPrefs {
         now.top = fresh.top;
         now.size = fresh.size;
         now.backdrop = fresh.backdrop;
+        now.quests = fresh.quests;
         now.marks = fresh.marks;
+        now.notices = fresh.notices;
+        now.mapFinished = fresh.mapFinished;
         changed();
     }
 
@@ -137,6 +149,13 @@ public final class JournalPrefs {
         Set<String> off = get().unpinned;
         if (on ? !off.remove(quest.toString()) : !off.add(quest.toString())) return;
         while (off.size() > UNPINNED_MAX) off.remove(off.iterator().next());
+        changed();
+    }
+
+    /** This one alone on the screen, of all those given. */
+    static void pinOnly(ResourceLocation quest, java.util.Collection<ResourceLocation> all) {
+        all.forEach(q -> get().unpinned.add(q.toString()));
+        get().unpinned.remove(quest.toString());
         changed();
     }
 

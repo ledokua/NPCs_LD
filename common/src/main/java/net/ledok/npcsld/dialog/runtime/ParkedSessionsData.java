@@ -47,11 +47,15 @@ public final class ParkedSessionsData extends SavedData {
      * steps resume where they stood even after a restart cleared the in-memory tallies.
      * {@code respawnedAway} marks a player who respawned and has not been back inside the wait's abandon
      * radius since, so a relog or restart does not turn a death into walking away.
+     * {@code errand} is set for a quest's own walk: {@code <quest>@<the quest's flag>}, and the record is worthless once
+     * the flag is another; {@code fresh} means it was put away before {@code lineNode} was ever reached, so it is walked
+     * from there instead of shown again.
      */
     public record Parked(ResourceLocation graph, Optional<UUID> npc, Optional<ResourceLocation> style,
                          List<String> groupPath, Optional<String> waitNode, Optional<String> lineNode,
                          long remainingTicks, List<Long> progress, Vec3 anchorPos,
-                         ResourceKey<Level> anchorDim, boolean respawnedAway) {
+                         ResourceKey<Level> anchorDim, boolean respawnedAway,
+                         Optional<String> errand, boolean fresh) {
         public static final Codec<Parked> CODEC = RecordCodecBuilder.create(i -> i.group(
                 ResourceLocation.CODEC.fieldOf("graph").forGetter(Parked::graph),
                 UUIDUtil.CODEC.optionalFieldOf("npc").forGetter(Parked::npc),
@@ -63,7 +67,9 @@ public final class ParkedSessionsData extends SavedData {
                 Codec.LONG.listOf().optionalFieldOf("progress", List.of()).forGetter(Parked::progress),
                 Vec3.CODEC.fieldOf("anchor").forGetter(Parked::anchorPos),
                 Level.RESOURCE_KEY_CODEC.optionalFieldOf("dimension", Level.OVERWORLD).forGetter(Parked::anchorDim),
-                Codec.BOOL.optionalFieldOf("respawned_away", false).forGetter(Parked::respawnedAway)
+                Codec.BOOL.optionalFieldOf("respawned_away", false).forGetter(Parked::respawnedAway),
+                Codec.STRING.optionalFieldOf("errand").forGetter(Parked::errand),
+                Codec.BOOL.optionalFieldOf("fresh", false).forGetter(Parked::fresh)
         ).apply(i, Parked::new));
     }
 
@@ -136,11 +142,12 @@ public final class ParkedSessionsData extends SavedData {
 
     /**
      * Drop every parked record of {@code graph}: a fresh start of that dialog supersedes them — a stale
-     * step resuming later would re-run actions (rewards!) the fresh walk already handed out.
+     * step resuming later would re-run actions (rewards!) the fresh walk already handed out. A quest's own walk stays:
+     * the player talking to the NPC anew does not do the quest's part, and a changed quest makes it worthless by itself.
      */
     public void dropGraph(UUID player, ResourceLocation graph) {
         List<Parked> stack = parked.get(player);
-        if (stack == null || !stack.removeIf(p -> p.graph().equals(graph))) return;
+        if (stack == null || !stack.removeIf(p -> p.graph().equals(graph) && p.errand().isEmpty())) return;
         if (stack.isEmpty()) parked.remove(player);
         setDirty();
     }

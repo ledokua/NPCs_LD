@@ -22,7 +22,8 @@ import java.util.UUID;
  * QuestJournal.set(player, MY_SOURCE, entries);
  * </pre>
  * Call it from the server thread, on join and after every change; only the quests that differ from last time are sent,
- * so calling too often costs just the comparison. Sources never see each other's entries.
+ * so calling too often costs just the comparison. Sources never see each other's entries. A player no source ever spoke
+ * to has no journal at all: its key does nothing, as on a server where NPCs only talk.
  */
 public final class QuestJournal {
     private static final Map<UUID, Map<ResourceLocation, List<JournalEntry>>> SENT = new HashMap<>();
@@ -34,9 +35,17 @@ public final class QuestJournal {
         Map<ResourceLocation, List<JournalEntry>> sent = SENT.computeIfAbsent(player.getUUID(), k -> new HashMap<>());
         List<JournalEntry> now = List.copyOf(entries);
         JournalPayloads.Entries news = news(source, sent.getOrDefault(source, List.of()), now);
-        if (news == null) return;
+        if (news == null) {
+            if (sent.containsKey(source)) return;
+            news = new JournalPayloads.Entries(source, Optional.of(List.of()), List.of()); // nothing yet, but there is a journal
+        }
         sent.put(source, now);
         DialogNetwork.INSTANCE.sendToPlayer(player, news);
+    }
+
+    /** Whether this source has ever spoken to the player since they joined. */
+    static boolean has(ServerPlayer player, ResourceLocation source) {
+        return SENT.getOrDefault(player.getUUID(), Map.of()).containsKey(source);
     }
 
     /** What tells the client of {@code was} about {@code now}: the changed quests alone. Null when nothing did. */

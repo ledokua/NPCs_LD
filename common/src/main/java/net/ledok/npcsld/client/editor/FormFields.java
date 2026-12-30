@@ -111,6 +111,9 @@ final class FormFields {
                     row.item(edit);
                     stack.item(row);
                 }
+                case TARGET -> new QuestFields(stack, inner, () -> canvas, rebuild).target(f.label(),
+                        Forms.fromJson(net.ledok.npcsld.quest.QuestTarget.CODEC, f.get().apply(value)), f.options().contains("optional"),
+                        t -> apply.accept(t.map(x -> Forms.toJson(net.ledok.npcsld.quest.QuestTarget.CODEC, x)).orElse("")));
                 case BOOL -> stack.item(Toggle.of(inner, f.label(),
                         Boolean.parseBoolean(f.get().apply(value)), b -> apply.accept(String.valueOf(b))));
                 case ITEM -> {

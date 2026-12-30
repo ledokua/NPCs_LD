@@ -56,11 +56,11 @@ public final class ClientJournal {
                 CHANGES.put(e.id(), change);
                 if (change.quest()) JournalPrefs.taken();
             }
-            if (old == null ? e.status() != JournalEntry.Status.LOCKED && e.status() != JournalEntry.Status.COMPLETED
+            if (old == null ? e.status() != JournalEntry.Status.LOCKED && !e.status().over()
                     : old.status() != e.status() && e.status() != JournalEntry.Status.LOCKED) {
                 NEW.add(e.id());
             }
-            if (e.status() == JournalEntry.Status.COMPLETED && old != null && old.status() != e.status()) JournalPrefs.forget(e.id());
+            if (e.status().over() && old != null && old.status() != e.status()) JournalPrefs.forget(e.id());
         }
     }
 
@@ -93,9 +93,12 @@ public final class ClientJournal {
         return out;
     }
 
+    /** Whether the server keeps a journal for this player, though it may be empty now. */
+    static boolean kept() { return !SOURCES.isEmpty(); }
+
     /** Whether this source has any quest in the journal now: an addon with a list of its own can step back. */
     public static boolean has(ResourceLocation source) {
-        return !SOURCES.getOrDefault(source, List.of()).isEmpty();
+        return SOURCES.getOrDefault(source, List.of()).stream().anyMatch(e -> !e.mapOnly());
     }
 
     static @Nullable JournalEntry get(@Nullable ResourceLocation id) {
@@ -118,6 +121,8 @@ public final class ClientJournal {
         version++;
         QuestTrackerHud.clear();
         QuestMarks.clear();
+        QuestNotices.clear();
+        ClientStandings.clear();
     }
 
     // ---------------------------------------------------------------- the way
