@@ -96,6 +96,9 @@ public final class NpcsLdFabric implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(DialogPayloads.WatchSatisfied.TYPE,
                 (payload, context) -> DialogSessions.handleWatchSatisfied(context.player(), payload));
 
+        PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.JournalPayloads.Entries.TYPE,
+                net.ledok.npcsld.network.JournalPayloads.Entries.STREAM_CODEC);
+
         // Local dialog folders + flags directory follow the server lifecycle.
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             PlayerFlagsData.ensureDataDir(server);
@@ -129,7 +132,10 @@ public final class NpcsLdFabric implements ModInitializer {
                         net.ledok.npcsld.dialog.runtime.DamageTally.record(attacker, entity, damageTaken);
                     }
                 });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> DialogSessions.onDisconnect(handler.getPlayer()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            DialogSessions.onDisconnect(handler.getPlayer());
+            net.ledok.npcsld.quest.QuestJournal.onDisconnect(handler.getPlayer());
+        });
         // Picks a conversation parked at the last disconnect (or server stop) back up.
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> DialogSessions.onJoin(handler.getPlayer()));
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(DialogSessions::tick);

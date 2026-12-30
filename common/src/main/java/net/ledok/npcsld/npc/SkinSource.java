@@ -21,7 +21,11 @@ public sealed interface SkinSource {
 
     Type type();
 
-    /** One of vanilla's bundled skins: steve, alex, ari, efe, kai, makena, noor, sunny, zuri. */
+    /**
+     * One of vanilla's bundled skins: steve, alex, ari, efe, kai, makena, noor, sunny, zuri — or, with a namespace, a
+     * skin texture from a mod or a resource pack: {@code my_pack:npc/baker} is
+     * {@code assets/my_pack/textures/npc/baker.png}.
+     */
     record Default(String name) implements SkinSource {
         public static final MapCodec<Default> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
                 Codec.STRING.optionalFieldOf("name", "steve").forGetter(Default::name)).apply(i, Default::new));

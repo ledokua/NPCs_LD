@@ -20,5 +20,6 @@ public final class NeoForgeClientPayloads {
     public static void langTable(EditorPayloads.LangTable p) { net.ledok.npcsld.client.editor.LangKeys.onTable(p); }
     public static void closeScreen(DialogPayloads.CloseScreen p) { ClientDialogState.handleCloseScreen(); }
     public static void watchCondition(DialogPayloads.WatchCondition p) { net.ledok.npcsld.client.watch.ClientWatches.handle(p); }
+    public static void journal(net.ledok.npcsld.network.JournalPayloads.Entries p) { net.ledok.npcsld.client.quest.ClientJournal.handle(p); }
     public static void waitProgress(DialogPayloads.WaitProgress p) { ClientDialogState.handleWaitProgress(p); }
 }

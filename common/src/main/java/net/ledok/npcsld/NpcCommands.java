@@ -68,7 +68,7 @@ final class NpcCommands {
                         .then(set("name", Commands.argument("value", StringArgumentType.greedyString()),
                                 ctx -> d -> d.withName(MarkdownText.parse(StringArgumentType.getString(ctx, "value")))))
                         .then(Commands.literal("skin")
-                                .then(set("default", Commands.argument("value", StringArgumentType.word()).suggests(DEFAULT_SKINS),
+                                .then(set("default", Commands.argument("value", StringArgumentType.greedyString()).suggests(DEFAULT_SKINS),
                                         ctx -> d -> d.withSkin(new SkinSource.Default(StringArgumentType.getString(ctx, "value")))))
                                 .then(set("player", Commands.argument("value", StringArgumentType.word()),
                                         ctx -> d -> d.withSkin(new SkinSource.Player(StringArgumentType.getString(ctx, "value")))))

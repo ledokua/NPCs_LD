@@ -192,6 +192,12 @@ public final class NpcPanel extends Widget {
                     List<String> names = new ArrayList<>(net.ledok.npcsld.client.npc.NpcSkins.DEFAULT_NAMES);
                     names.sort(String::compareTo);
                     dropdown("which one", names, def.name(), n -> n, n -> apply(d -> d.withSkin(new SkinSource.Default(n))));
+                    label("or a texture of a mod / pack, my_pack:npc/baker (Enter applies)");
+                    TextField[] f = new TextField[1];
+                    field(def.name().indexOf(':') >= 0 ? def.name() : "", () -> {
+                        String own = f[0].text().trim();
+                        apply(d -> d.withSkin(own.isEmpty() ? SkinSource.Default.STEVE : new SkinSource.Default(own)));
+                    }, f);
                 }
                 case SkinSource.Player p -> {
                     label("player name (Enter applies)");

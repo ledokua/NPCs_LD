@@ -89,7 +89,10 @@ public final class NpcsLdNeoForge {
             }
         });
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent e) -> {
-            if (e.getEntity() instanceof ServerPlayer player) DialogSessions.onDisconnect(player);
+            if (e.getEntity() instanceof ServerPlayer player) {
+                DialogSessions.onDisconnect(player);
+                net.ledok.npcsld.quest.QuestJournal.onDisconnect(player);
+            }
         });
         // Picks a conversation parked at the last disconnect (or server stop) back up.
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent e) -> {
@@ -126,6 +129,8 @@ public final class NpcsLdNeoForge {
         r.playToClient(DialogPayloads.CloseScreen.TYPE, DialogPayloads.CloseScreen.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.closeScreen(p));
         r.playToClient(DialogPayloads.WatchCondition.TYPE, DialogPayloads.WatchCondition.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.watchCondition(p));
         r.playToClient(DialogPayloads.WaitProgress.TYPE, DialogPayloads.WaitProgress.STREAM_CODEC, (p, ctx) -> NeoForgeClientPayloads.waitProgress(p));
+        r.playToClient(net.ledok.npcsld.network.JournalPayloads.Entries.TYPE, net.ledok.npcsld.network.JournalPayloads.Entries.STREAM_CODEC,
+                (p, ctx) -> NeoForgeClientPayloads.journal(p));
         r.playToServer(DialogPayloads.WatchSatisfied.TYPE, DialogPayloads.WatchSatisfied.STREAM_CODEC, (p, ctx) -> DialogSessions.handleWatchSatisfied(server(ctx.player()), p));
     }
 

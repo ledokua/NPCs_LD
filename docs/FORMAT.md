@@ -527,7 +527,7 @@ Equipment items (vanilla `ArmorItems`/`HandItems` NBT — presets carry only `hi
 |---|---|---|---|
 | `name` | Markdown string or text-component JSON | `"NPC"` | Also the entity's CustomName, with headings and sizes dropped (name tags draw normal size). |
 | `name_visible` | bool | `true` | |
-| `skin` | `{"type":"default","name":"steve"}` \| `{"type":"player","name":"Notch"}` \| `{"type":"url","url":"https://…/skin.png"}` | default steve | Bundled names: `steve alex ari efe kai makena noor sunny zuri`. |
+| `skin` | `{"type":"default","name":"steve"}` \| `{"type":"player","name":"Notch"}` \| `{"type":"url","url":"https://…/skin.png"}` | default steve | Bundled names: `steve alex ari efe kai makena noor sunny zuri`. A `default` name with a namespace is a texture of a mod or resource pack, by the path rules of `{image:}`: `my_pack:npc/baker` = `assets/my_pack/textures/npc/baker.png` (missing → Steve; `model: auto` → classic). |
 | `model` | `auto` \| `classic` \| `slim` | `auto` | |
 | `pose` | NpcPose (§3) | `{"kind":"standing"}` | Player model only. |
 | `dialog` | ResourceLocation | absent | Absent → `npcs_ld:placeholder` on interact. |

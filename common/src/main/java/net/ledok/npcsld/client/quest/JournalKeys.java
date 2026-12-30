@@ -1,0 +1,42 @@
+package net.ledok.npcsld.client.quest;
+
+import net.ledok.npcsld.client.NpcsLdKeys;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+/** The journal's keys in the world, and the marks that follow the NPCs around. */
+public final class JournalKeys {
+    private JournalKeys() {}
+
+    /** Every client tick, whatever is on the screen. */
+    public static void tick() {
+        Minecraft mc = Minecraft.getInstance();
+        QuestMarks.tick();
+        while (NpcsLdKeys.TOGGLE_TRACKER.consumeClick()) toggle(mc);
+        while (NpcsLdKeys.JOURNAL.consumeClick()) {
+            if (mc.screen != null || mc.player == null) continue;
+            if (Screen.hasShiftDown()) toggle(mc);
+            else mc.setScreen(new QuestJournalScreen());
+        }
+    }
+
+    /**
+     * The journal's key as the player should read it. A Cyrillic layout names J with its own letter, which looks just
+     * like the Latin O; such keyboards have both letters printed, so the Latin one is the clear one.
+     */
+    static Component name() {
+        Component name = NpcsLdKeys.JOURNAL.getTranslatedKeyMessage();
+        String text = name.getString();
+        String saved = NpcsLdKeys.JOURNAL.saveString();
+        boolean foreign = text.length() == 1 && Character.UnicodeScript.of(text.charAt(0)) != Character.UnicodeScript.LATIN;
+        return foreign && saved.matches("key\\.keyboard\\.[a-z]")
+                ? Component.literal(saved.substring(saved.length() - 1).toUpperCase(java.util.Locale.ROOT)) : name;
+    }
+
+    /** Says what happened: with no quest under way the list would look the same either way. */
+    private static void toggle(Minecraft mc) {
+        boolean hidden = JournalPrefs.toggle() == JournalPrefs.Show.HIDDEN;
+        mc.gui.setOverlayMessage(Component.translatable(hidden ? "npcs_ld.journal.now_hidden" : "npcs_ld.journal.now_shown"), false);
+    }
+}

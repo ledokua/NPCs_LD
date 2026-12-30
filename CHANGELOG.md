@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Quest journal, quest list and marks for addons.** Mods with quests of their own can hand them to NPCs_LD and
+  players read them in one place: a parchment **journal** (default key **J**) with the quests by category, their
+  text, objectives, rewards and the way to whoever gave them; a **quest list** at the edge of the screen with counters,
+  distance and an arrow; and **marks over NPCs** — a gold "!" for a quest to take, a green "?" for a reward to
+  collect, a grey "?" while the quest is under way. Everything is each player's choice: any quest can be taken off
+  the screen, **Shift + J** hides the whole list, and the journal's settings hold when it shows (always, when
+  something changes, never), its side, height, size and background, and the marks. NPCs_LD itself adds no quests, and
+  dialogs, pinned lines and Wait For steps work as before. Addons call `QuestJournal.set(player, source, entries)`
+  from the server — see `API.md`. The screen alias `npcs_ld:journal` works in *screen open* conditions.
+- **Skins from mods and resource packs.** A bundled skin's name may now be a texture: `my_pack:npc/baker` is
+  `assets/my_pack/textures/npc/baker.png` (the `{image:}` rules). It works in presets, in the NPC editor and in
+  `/npcs_ld npc set <npc> skin default my_pack:npc/baker`; a client without that pack sees Steve.
+- Needs VectorLib 0.7.2 (bundled), for its settings pages.
+
 ## 1.2.0
 
 - **Combat Roll compat.** A new Wait For condition, **rolls made** (`combat_roll:roll`, `amount`), waits until the

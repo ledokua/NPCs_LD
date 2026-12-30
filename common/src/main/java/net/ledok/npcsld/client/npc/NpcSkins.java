@@ -4,6 +4,8 @@ import com.mojang.authlib.GameProfile;
 import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.npc.ModelType;
 import net.ledok.npcsld.npc.SkinSource;
+import net.ledok.npcsld.client.dialog.InlineTextures;
+import net.ledok.npcsld.util.ImagePlaceholders;
 import net.ledok.vectorlib.platform.Services;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.HttpTexture;
@@ -19,6 +21,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -60,6 +63,9 @@ public final class NpcSkins {
         return new Resolved(r.texture(), slim);
     }
 
+    /** Names like {@code my_pack:npc/baker} and the texture files they mean, by the rules of {@code {image:}}. */
+    private static final Map<String, Optional<ResourceLocation>> PACK_TEXTURES = new ConcurrentHashMap<>();
+
     /** Default skins' textures, wide then slim, made once per name. */
     private static final Map<SkinSource.Default, ResourceLocation[]> DEFAULT_TEXTURES = new ConcurrentHashMap<>();
 
@@ -69,6 +75,7 @@ public final class NpcSkins {
      * the default skin shows until it has loaded.
      */
     public static ResourceLocation texture(SkinSource source, ModelType model) {
+        if (source instanceof SkinSource.Default d && d.name().indexOf(':') >= 0) return defaultTexture(d.name(), false);
         if (source instanceof SkinSource.Default d) {
             ResourceLocation[] both = DEFAULT_TEXTURES.computeIfAbsent(d,
                     k -> new ResourceLocation[] { defaultTexture(k.name(), false), defaultTexture(k.name(), true) });
@@ -91,6 +98,12 @@ public final class NpcSkins {
     }
 
     private static ResourceLocation defaultTexture(String name, boolean slim) {
+        if (name.indexOf(':') >= 0) {
+            // Read once per resource reload; a client without the pack sees Steve, not a missing texture.
+            ResourceLocation own = PACK_TEXTURES.computeIfAbsent(name,
+                    k -> Optional.ofNullable(ResourceLocation.tryParse(k)).map(ImagePlaceholders::texturePath)).orElse(null);
+            return own != null && InlineTextures.info(own).isPresent() ? own : STEVE.texture();
+        }
         String n = DEFAULT_NAMES.contains(name.toLowerCase(Locale.ROOT)) ? name.toLowerCase(Locale.ROOT) : "steve";
         return ResourceLocation.withDefaultNamespace("textures/entity/player/" + (slim ? "slim" : "wide") + "/" + n + ".png");
     }

@@ -14,7 +14,7 @@ nothing extra to install.
 [Getting started](#getting-started) · [The dialog editor](#the-dialog-editor) · [Node types](#node-types) ·
 [How a line is presented](#how-a-line-is-presented) · [Free-walk quests](#free-walk-quests-pinned--wait-for) ·
 [Conditions](#conditions) · [Actions](#actions) ·
-[Placeholders](#placeholders) · [Text formatting](#text-formatting) · [Idle loops](#idle-loops-speech-bubbles) · [The NPC editor](#the-npc-editor) ·
+[Placeholders](#placeholders) · [Text formatting](#text-formatting) · [Idle loops](#idle-loops-speech-bubbles) · [The quest journal](#the-quest-journal) · [The NPC editor](#the-npc-editor) ·
 [Styles](#styles--one-file-dialogs-and-bubbles) · [Style editor](#the-in-game-style-editor) · [Presets](#npc-presets--one-file-everything) ·
 [Datapacks & resource packs](#datapacks--resource-packs) · [Commands](#commands) ·
 [File locations](#file-locations) · [Addon API](#addon-api) · [Compatibility](#compatibility) ·
@@ -469,6 +469,27 @@ restarts after the passive entry's *restart delay*, so a chain that loops throug
 
 Bubbles also work inside a conversation as an aside: the bubble pops up and the flow continues at once.
 
+## The quest journal
+
+Mods that bring quests of their own can show them through NPCs_LD (see [`API.md`](API.md)); without such a mod the
+journal is simply empty, and nothing below appears on anyone's screen.
+
+**J** opens the journal: quests by category on the left, those waiting for their reward first, and the chosen one in full
+on the right — who gave it and how far away they are, what is left to do, the story, the rewards. Completed quests move
+to a tab of their own. The same key or Esc closes it.
+
+A quest that has been taken also stands in the **quest list** at the edge of the screen, with its counters and, once it
+is done, the way back: a distance and an arrow. At most three show at a time; the last line says how many more wait in the
+journal. Untick **Show on the screen** in the journal, or click the eye beside a quest there, to take it off the list,
+and press **Shift + J** to hide or show the whole list. The gear in the journal opens its settings with a live preview:
+when the list shows (always, only for a while after something changes, or never), its side, height, size and background.
+The list never takes clicks, keeps clear of the chat by saying less when there is little room, and steps aside for
+dialogs, other screens and F1. The choices are the player's own and live in `config/npcs_ld/journal.json`.
+
+NPCs with business for the player wear a mark: a gold **!** for a quest to take, a green **?** when a reward is waiting,
+a grey **?** while their quest is under way. A speech bubble hides the mark while it is up. The marks can be switched off
+in the same settings.
+
 ## The NPC editor
 
 The head button in the editor toolbar switches to the NPC editor (Esc goes back):
@@ -477,7 +498,8 @@ The head button in the editor toolbar switches to the NPC editor (Esc goes back)
 - **Model**: the player model — or any living mob (skeleton, blaze, villager, …) rendered in the NPC's
   place, from a searchable list. Mob models animate themselves, follow the NPC's head and body rotation,
   wear its equipment and scale with it; the pose editor applies to the player model only.
-- **Skin** (player model): bundled (steve, alex, …), any player's skin by name, or a skin PNG URL.
+- **Skin** (player model): bundled (steve, alex, …), a skin texture from a mod or resource pack
+  (`my_pack:npc/baker` is `assets/my_pack/textures/npc/baker.png`), any player's skin by name, or a skin PNG URL.
 - **Pose editor** — tabs for *Default* (named poses plus your saved ones), *Basic* (rotations), *Advanced*
   (+ pivot offsets) and *Custom* (+ scales); per-part visibility checkboxes and ✎ for exact values. Drag the
   preview to rotate, scroll to zoom. Poses save to `config/npcs_ld/poses/*.json`.
@@ -752,13 +774,14 @@ pose values — have no command form: use the NPC editor (or `/data modify entit
 | Styles (this client) | `config/npcs_ld/styles/…` → `config:sub/name` (the style editor saves here) |
 | Poses (client) | `config/npcs_ld/poses/` |
 | Editor settings | `config/npcs_ld/editor.json` |
+| Journal settings (this client) | `config/npcs_ld/journal.json` |
 | Dialog flags | `<world>/data/npcs_ld/flags.dat` |
 | Parked conversations | `<world>/data/npcs_ld/parked.dat` |
 
 ## Addon API
 
 Other mods can register their own conditions, actions and node types through the `npcs_ld` and
-`npcs_ld_client` entrypoints — see [`API.md`](API.md).
+`npcs_ld_client` entrypoints, and show their quests in the journal — see [`API.md`](API.md).
 
 ## Compatibility
 

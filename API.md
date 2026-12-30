@@ -106,6 +106,36 @@ Runtime behavior is currently limited for third-party nodes: unknown types pass 
 their `next` port — most custom logic fits better as a condition or action. If you need real node
 semantics (multiple outputs, timing), open an issue; a runtime hook is planned.
 
+## Quests in the journal
+
+An addon that keeps quests of its own can show them in NPCs_LD's journal, in the quest list on the screen and as marks
+over NPCs. The quests stay yours — progress, rewards and saving are your business; NPCs_LD only shows what you last said.
+From the server thread, on join and after every change, hand over the whole list:
+
+```java
+private static final ResourceLocation SOURCE = ResourceLocation.parse("myaddon:quests");
+
+JournalEntry.Place baker = new JournalEntry.Place(Optional.of(globalPos), Optional.of(npc.getUUID()));
+QuestJournal.set(player, SOURCE, List.of(
+        JournalEntry.of(ResourceLocation.parse("myaddon:bread"),
+                        new JournalEntry.Category("bakery", Component.literal("Bakery"), new ItemStack(Items.BREAD)),
+                        Component.literal("Bread for the Fair"), JournalEntry.Status.ACTIVE)
+                .description(Component.translatable("myaddon.bread.story"))
+                .giver(Component.literal("Bram"), baker)
+                .objective(Component.literal("Bake bread"), 3, 8)
+                .reward(new ItemStack(Items.EMERALD, 4))
+                .note(Component.literal("Opens the bakery's cellar"))
+                .build()));
+```
+
+Only the quests that differ from the last call are sent, so calling too often costs just the comparison. An empty list
+takes your quests out of the journal, and sources never touch each other's. The entry's `Status` decides the rest: `READY`
+and `ACTIVE` quests stand in the list on the screen, `AVAILABLE` and `LOCKED` ones only in the journal, `COMPLETED` ones in
+its second tab. The marks go over the NPC of `giverAt`, and for a `READY` quest over the NPC of `target` when it has one. A
+`Place` may hold a position, an NPC or both: the client follows the NPC while it is near, falls back to the position, and
+shows no distance when it only knows the NPC. On the client, `QuestJournalScreen.open(questId)` opens the journal at a quest,
+and `ClientJournal.has(source)` tells whether your quests are in it.
+
 ## Stability
 
 Pre-1.0: signatures may still shift between minor versions; the shapes above (codec + registry + form) are
