@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — quests and reputation in dialogs, with a journal
 
 - **Quests made in dialogs.** Four new nodes (*Quest*, *Quest step*, *Quest end*, *Quest fails*) turn a dialog
   into a quest with objectives, deadlines, repeats and quests that open or close one another. A step can go on
@@ -37,6 +37,7 @@
   `assets/my_pack/textures/npc/baker.png` (the `{image:}` rules). It works in presets, in the NPC editor and in
   `/npcs_ld npc set <npc> skin default my_pack:npc/baker`; a client without that pack sees Steve.
 - Needs VectorLib 0.7.2 (bundled), for its settings pages.
+- Update the server and the clients together.
 
 ## 1.2.0
 
