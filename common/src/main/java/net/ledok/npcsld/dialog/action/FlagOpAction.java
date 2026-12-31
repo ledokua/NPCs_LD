@@ -5,11 +5,12 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.dialog.DialogContext;
+import net.ledok.npcsld.dialog.node.QuestNode;
 
 
 /**
  * One action for all flag math: set / clear a flag, or add / subtract treating it as a number
-* (a missing flag counts as 0 — perfect for counters like "carrots_delivered").
+* (a missing flag counts as 0 — perfect for counters like "carrots_delivered"). A quest that is over stays over: math leaves {@code completed} and {@code failed} as they are.
  */
 public record FlagOpAction(Op op, String key, String value) implements Action {
     public enum Op {
@@ -32,6 +33,7 @@ public record FlagOpAction(Op op, String key, String value) implements Action {
             case SET -> ctx.flags().set(key, value);
             case CLEAR -> ctx.flags().clear(key);
             case ADD, SUBTRACT -> {
+                if (ctx.flags().get(key).filter(v -> v.equals(QuestNode.COMPLETED) || v.equals(QuestNode.FAILED)).isPresent()) return;
                 double current = ctx.flags().get(key).map(FlagOpAction::num).orElse(0d);
                 double delta = num(value);
                 double next = op == Op.ADD ? current + delta : current - delta;

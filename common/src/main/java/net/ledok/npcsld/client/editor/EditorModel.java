@@ -253,6 +253,33 @@ public final class EditorModel {
         return paste(x - cx / clipNodes.size(), y - cy / clipNodes.size());
     }
 
+    /**
+     * Put a whole piece of dialog in, centred on a world point; at the root its entries start conversations here too, and
+     * the line of an NPC with nothing to say goes, or it would be said in place of the piece's own.
+     */
+    public List<String> insert(DialogGraph piece, float x, float y) {
+        List<GraphNode> heldNodes = clipNodes;
+        List<Edge> heldEdges = clipEdges;
+        try {
+            clipNodes = new ArrayList<>(piece.nodes().values());
+            clipEdges = piece.edges();
+            List<String> created = pasteAt(x, y);
+            if (path.isEmpty() && !created.isEmpty()) {
+                DialogGraph g = graph();
+                for (var entry : piece.entries()) {
+                    int i = new ArrayList<>(piece.nodes().keySet()).indexOf(entry.target());
+                    if (i >= 0 && i < created.size()) g = g.withEntry(created.get(i));
+                }
+                if (!piece.entries().isEmpty()) g = PlaceholderLine.dropFrom(g);
+                edit(g);
+            }
+            return created;
+        } finally {
+            clipNodes = heldNodes;
+            clipEdges = heldEdges;
+        }
+    }
+
     private static boolean isPin(GraphNode n) {
         return n instanceof net.ledok.npcsld.dialog.node.InputPinNode
                 || n instanceof net.ledok.npcsld.dialog.node.OutputPinNode;

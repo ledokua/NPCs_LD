@@ -33,6 +33,7 @@ public final class NpcsLd {
         // damage was dealt all session, and a jar swapped under a running server makes that late first
         // read die with a ZipException in the shutdown log.
         net.ledok.npcsld.dialog.runtime.DamageTally.clear();
+        net.ledok.npcsld.api.ServerEvents.SERVER_STOPPED.add(net.ledok.npcsld.quest.QuestJournal::onServerStopped);
         // Compat with other MultiLoader mods lives in common (loader-specific compat is in each loader
         // module). The class is only loaded inside its guard, so a missing mod never trips classloading.
         var platform = net.ledok.vectorlib.platform.Services.PLATFORM;

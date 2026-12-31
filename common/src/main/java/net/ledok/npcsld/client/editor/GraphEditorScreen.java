@@ -37,6 +37,9 @@ public final class GraphEditorScreen extends CanvasScreen {
     private final TextNode status;
     private boolean inspectorShown = true;
     private final int npcEntityId;
+    /** Which dialog the work here began from, and what it was like then: somebody else may save it in the meantime. */
+    private @Nullable ResourceLocation savedId;
+    private int savedVersion;
 
     public static void open(EditorPayloads.Open payload) {
         DialogGraph graph;
@@ -45,7 +48,9 @@ public final class GraphEditorScreen extends CanvasScreen {
         } catch (Exception e) {
             graph = DialogGraph.builder().build();
         }
+        PlaceholderLine.opened(payload.dialogId(), graph);
         Minecraft.getInstance().setScreen(new GraphEditorScreen(new EditorModel(payload.dialogId(), graph), payload.npcEntityId()));
+        if (current != null) { current.savedId = payload.dialogId(); current.savedVersion = payload.version(); }
     }
 
     public GraphEditorScreen(EditorModel model, int npcEntityId) {
@@ -108,9 +113,51 @@ public final class GraphEditorScreen extends CanvasScreen {
         equipPanel.visible(false);
         equipPanel.onBack(() -> setMode(Mode.NPC));
         model.onChange(this::refreshStatus);
+        QuestLibrary.init();
+        QuestLibrary.refresh(); // for the pickers
+        focus = QuestLibrary.takeFocus(model.id()).orElse(null);
+        insert = QuestLibrary.takeInsert(model.id()).orElse(null);
         refreshStatus();
         layoutPanels();
     }
+
+    /** Where to look once the screen has its size. */
+    private @Nullable QuestLibrary.Place focus;
+    private @Nullable String insert;
+
+    /** Offer the ready quests, to go under what is there already. */
+    void insertQuest(String quest) {
+        setMode(Mode.GRAPH);
+        model.exitTo(0);
+        QuestTemplatePopup.insertBelow(canvas(), view, quest);
+    }
+
+    ResourceLocation dialogId() { return model.id(); }
+    int npcId() { return npcEntityId; }
+    boolean unsaved() { return model.isDirty(); }
+
+    /** Open a node's level and show it. */
+    void goTo(List<String> path, String node) {
+        setMode(Mode.GRAPH);
+        model.exitTo(0);
+        for (String g : path) model.enter(g);
+        if (model.graph().node(node) == null) return;
+        view.openNode(node);
+        view.focusNode(node);
+    }
+
+    void say(boolean ok, Component text) {
+        status.text((ok ? "§a" : "§c") + text.getString());
+        statusHold = System.currentTimeMillis() + 4000;
+    }
+
+    /** The quest nodes of the dialog being edited, saved or not. */
+    static List<net.ledok.npcsld.dialog.node.QuestNode> openQuestNodes() {
+        return current == null ? List.of() : QuestLibrary.nodes(current.model.root());
+    }
+
+    static java.util.Optional<ResourceLocation> openDialog() { return java.util.Optional.ofNullable(current).map(GraphEditorScreen::dialogId); }
+    static java.util.Optional<net.ledok.npcsld.npc.NpcEntity> openNpc() { return java.util.Optional.ofNullable(current).map(GraphEditorScreen::npcEntity); }
 
     private static final float RIGHT_GROUP = 84 + 4 + 20 + 4 + 20 + 4; // Problems, ≡, ✕ and gaps
     private static final ResourceLocation STEVE_SKIN = ResourceLocation.withDefaultNamespace("textures/entity/player/wide/steve.png");
@@ -211,6 +258,16 @@ public final class GraphEditorScreen extends CanvasScreen {
         crumbs.at(titleX() + title.width(), 0);
         layoutStatus();
         layoutPanels();
+        if (focus != null) {
+            QuestLibrary.Place at = focus;
+            focus = null;
+            goTo(at.path(), at.node());
+        }
+        if (insert != null) {
+            String quest = insert;
+            insert = null;
+            insertQuest(quest);
+        }
     }
 
     private float titleX() { return npcAttached ? 26 : 4; }
@@ -255,7 +312,7 @@ public final class GraphEditorScreen extends CanvasScreen {
 
     /** The ≡ panel: undo/redo, file actions and settings. Everything else lives on shortcuts (see Keys). */
     private void menuPanel() {
-        float w = 130, h = 8 + 18 * (npcAttached ? 8 : 7);
+        float w = 130, h = 8 + 18 * (npcAttached ? 9 : 8);
         var panel = new net.ledok.vectorlib.client.canvas.CanvasGroup();
         panel.at(width - w - 4, TOOLBAR + 2);
         panel.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(net.ledok.vectorlib.client.canvas.Stroke.of(0xFF55606E, 1)));
@@ -273,6 +330,7 @@ public final class GraphEditorScreen extends CanvasScreen {
         y = menuItem(panel, w, y, EditorIcons.EXPORT, "Save as…", this::saveAs);
         y = menuItem(panel, w, y, EditorIcons.IMPORT, "Load…", this::loadDialog);
         if (npcAttached) y = menuItem(panel, w, y, EditorIcons.EXPORT, "NPC preset…", this::saveNpcPreset);
+        y = menuItem(panel, w, y, EditorIcons.INFO, "Quests…", () -> QuestStudioScreen.open(this, ""));
         y = menuItem(panel, w, y, EditorIcons.OPTIONS, "Settings", this::editorSettings);
         y = menuItem(panel, w, y, EditorIcons.INFO, "Keys", () -> KeyReference.open(canvas, width, height));
         menuItem(panel, w, y, null, "Close editor", this::onClose);
@@ -496,8 +554,31 @@ public final class GraphEditorScreen extends CanvasScreen {
     private void save() {
         if (!isWritable(model.id())) { saveAs(); return; }
         if (blockedByErrors()) return;
-        DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.Save(model.id(), DialogManager.toJson(model.root()), npcEntityId));
+        save(model.id().equals(savedId) ? savedVersion : 0);
+    }
+
+    /** @param version what the dialog that is to be replaced is like; 0 when there is none */
+    private void save(int version) {
+        saving = true;
+        DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.Save(model.id(), DialogManager.toJson(model.root()), npcEntityId, version));
         status.text("§7saving " + model.id() + "…");
+    }
+
+    /** The answer awaited is to a save of the dialog, not of a preset. */
+    private boolean saving;
+
+    /** Somebody else's work would be lost: the author's word is needed for it. */
+    private void askOverwrite(EditorPayloads.SaveResult there) {
+        float w = Math.min(320, width - 40), h = 84;
+        var popup = new net.ledok.vectorlib.client.canvas.CanvasGroup();
+        popup.at((width - w) / 2, (height - h) / 2);
+        popup.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(net.ledok.vectorlib.client.canvas.Stroke.of(0xFF55606E, 1)));
+        popup.add(TextNode.of(there.dialogId().equals(savedId)
+                ? "Somebody else changed " + there.dialogId() + " since you opened it. Saving now puts yours in its place, and theirs is lost."
+                : "There is a dialog called " + there.dialogId() + " already. Saving puts yours in its place.").at(8, 10).maxWidth((int) (w - 16)));
+        popup.add(Button.of(100, "Overwrite", () -> { canvas.closePopups(); save(there.version()); }).size(100, 16)).at(w - 192, h - 24);
+        popup.add(Button.of(80, "Cancel", canvas::closePopups).size(80, 16)).at(w - 88, h - 24);
+        canvas.showPopup(null, popup);
     }
 
     private static boolean isWritable(ResourceLocation id) {
@@ -540,6 +621,9 @@ public final class GraphEditorScreen extends CanvasScreen {
 
     public static void onSaveResult(EditorPayloads.SaveResult result) {
         if (current == null || Minecraft.getInstance().screen != current) return;
+        if (current.saving && result.ok()) { current.savedId = result.dialogId(); current.savedVersion = result.version(); }
+        current.saving = false;
+        if (result.changed() && result.dialogId().equals(current.model.id())) current.askOverwrite(result);
         if (result.ok()) { current.model.markSaved(); current.status.text("§a" + result.message()); }
         else current.status.text("§c" + result.message());
         current.statusHold = System.currentTimeMillis() + 4000;
@@ -678,6 +762,10 @@ public final class GraphEditorScreen extends CanvasScreen {
             return false;
         }
         boolean ctrl = Screen.hasControlDown();
+        if (canvas.hasPopup()) { // it stands over the graph, and often edits a node of it
+            if (key == 261 || key == 259) return true;
+            if (ctrl && (key == 90 || key == 89 || key == 88 || key == 86 || key == 68 || key == 71)) canvas.closePopups();
+        }
         if (key == 261 || key == 259) { view.deleteSelected(); return true; }           // Delete / Backspace
         if (ctrl && key == 90) { if (Screen.hasShiftDown()) model.redo(); else model.undo(); return true; } // Ctrl+Z
         if (ctrl && key == 89) { model.redo(); return true; }                                 // Ctrl+Y

@@ -84,6 +84,11 @@ public final class NpcBubbles {
         return canvas;
     }
 
+    /** Whether this NPC has a bubble up right now. */
+    public static boolean speaks(int entityId) {
+        return ACTIVE.containsKey(entityId);
+    }
+
     public static void hide(int entityId) {
         Bubble old = ACTIVE.remove(entityId);
         if (old != null) old.handle().hide();

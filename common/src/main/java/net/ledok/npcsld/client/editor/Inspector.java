@@ -273,6 +273,10 @@ public final class Inspector extends Widget {
             case GroupNode gr -> new GroupNode(common, gr.title(), gr.graph());
             case net.ledok.npcsld.dialog.node.InputPinNode ip -> new net.ledok.npcsld.dialog.node.InputPinNode(common, ip.kind());
             case net.ledok.npcsld.dialog.node.OutputPinNode op -> new net.ledok.npcsld.dialog.node.OutputPinNode(common, op.kind());
+            case net.ledok.npcsld.dialog.node.QuestStartNode q -> new net.ledok.npcsld.dialog.node.QuestStartNode(common, q.quest(), q.about(), q.rules(), q.stage());
+            case net.ledok.npcsld.dialog.node.QuestStepNode q -> new net.ledok.npcsld.dialog.node.QuestStepNode(common, q.quest(), q.step(), q.back(), q.stage());
+            case net.ledok.npcsld.dialog.node.QuestEndNode q -> new net.ledok.npcsld.dialog.node.QuestEndNode(common, q.quest(), q.ending());
+            case net.ledok.npcsld.dialog.node.QuestFailNode q -> new net.ledok.npcsld.dialog.node.QuestFailNode(common, q.quest(), q.text(), q.reputation());
             default -> n;
         };
     }
@@ -490,8 +494,23 @@ public final class Inspector extends Widget {
                 note("Output pin: the port named '" + p.id() + "' on the group node (rename the id to rename it). "
                         + "Flow pins let the conversation leave; value pins expose an inner condition / gate value to the outside.");
             }
+            case net.ledok.npcsld.dialog.node.QuestNode q -> QuestForms.build(q, questFields(), nodeId, this::applyNode, () -> model.graph().node(nodeId),
+                    (label, current, set) -> component(label, current, set), (from, to) -> { model.editRoot(net.ledok.npcsld.quest.QuestTemplates.withQuest(model.root(), from, to)); rebuildContent(); });
             default -> {}
         }
+    }
+
+    /** Rows of the quest forms, in this panel; keystrokes of one field are one undo step here too. */
+    private QuestFields questFields() {
+        Runnable rebuild = () -> { // where the author was, not back at the top
+            float y = scroll.scrollY();
+            rebuildContent();
+            scroll.scrollTo(y);
+        };
+        return new QuestFields(stack, inner(), this::canvas, rebuild, (key, change) -> {
+            typingKey = key;
+            try { change.run(); } finally { typingKey = null; }
+        });
     }
 
     private void pinKind(net.ledok.npcsld.dialog.PortDef.Kind current, Consumer<net.ledok.npcsld.dialog.PortDef.Kind> onChange) {
@@ -685,6 +704,9 @@ public final class Inspector extends Widget {
                     itemField(f.label(), f.get().apply(value), set, stackApplier(current, onChange), taggable);
                 }
                 case JSON -> jsonField(f.label(), f.get().apply(value), set);
+                case TARGET -> questFields().target(f.label(), Forms.fromJson(net.ledok.npcsld.quest.QuestTarget.CODEC, f.get().apply(value)),
+                        f.options().contains("optional"),
+                        t -> set.accept(t.map(x -> Forms.toJson(net.ledok.npcsld.quest.QuestTarget.CODEC, x)).orElse("")));
                 case LIST -> listField(f.label(), f.get().apply(value), f.options(), set);
                 case RESOURCE -> {
                     if (f.options().isEmpty()) text(f.label(), f.get().apply(value), set);

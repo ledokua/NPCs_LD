@@ -104,7 +104,14 @@ public final class DialogPresentation {
         float bodyTop = y;
         y += bodyH;
         float rowsTop = y + (rowCount > 0 ? opt.gap() : 0);
-        float rowsH = rowCount * opt.height() + Math.max(0, rowCount - 1) * opt.spacing();
+        List<Component> labels = new ArrayList<>();
+        for (DialogPayloads.OptionView o : view.options()) {
+            labels.add(opt.numberPrefix() ? Component.literal((labels.size() + 1) + ". ").append(o.text()) : o.text());
+        }
+        if (showContinue) labels.add(Component.translatable("npcs_ld.dialog.continue"));
+        float rw = attached ? inner : w;
+        float rowsH = Math.max(0, rowCount - 1) * opt.spacing();
+        for (Component label : labels) rowsH += rowHeight(label, rw);
         float panelH = Math.max(style.minHeight(), (attached ? rowsTop + rowsH : y) + pad);
 
         // Name tab above the panel shifts everything down.
@@ -140,30 +147,37 @@ public final class DialogPresentation {
             panel.add(Shapes.line(pad, ry - opt.gap() / 2, w - pad, ry - opt.gap() / 2, Stroke.of(0x30FFFFFF, 1)));
         }
         float rx = attached ? pad : 0;
-        float rw = attached ? inner : w;
-        int n = 1;
-        for (DialogPayloads.OptionView o : view.options()) {
-            Component label = opt.numberPrefix() ? Component.literal(n + ". ").append(o.text()) : o.text();
-            addRow(ry, rx, rw, label, o.index(), o.enabled());
-            ry += opt.height() + opt.spacing();
-            n++;
+        for (int i = 0; i < labels.size(); i++) {
+            boolean option = i < view.options().size();
+            addRow(ry, rx, rw, labels.get(i), option ? view.options().get(i).index() : DialogPayloads.Choose.CONTINUE,
+                    !option || view.options().get(i).enabled());
+            ry += rowHeight(labels.get(i), rw) + opt.spacing();
         }
-        if (showContinue) {
-            addRow(ry, rx, rw, Component.translatable("npcs_ld.dialog.continue"), DialogPayloads.Choose.CONTINUE, true);
-        }
+    }
+
+    /** The label of a row, wrapped when it is wider than the row. */
+    private TextNode rowText(Component label, float w) {
+        return TextNode.of(label).maxWidth(Math.max(20, (int) (w - 2 * style.options().textIndent())));
+    }
+
+    /** The style's height for one line, and room for every further one. */
+    private float rowHeight(Component label, float w) {
+        Font font = Minecraft.getInstance().font;
+        return style.options().height() + Math.max(0, rowText(label, w).height(font) - font.lineHeight);
     }
 
     private void addRow(float y, float x, float w, Component label, int index, boolean enabled) {
         DialogStyle.Options opt = style.options();
         Optional<DialogStyle.NineSlice> tex = enabled ? opt.normal() : opt.disabled().or(opt::normal);
-        NineSlicePanel p = tex.map(t -> t.create(x, y, w, opt.height())).orElse(null);
+        float h = rowHeight(label, w);
+        NineSlicePanel p = tex.map(t -> t.create(x, y, w, h)).orElse(null);
         if (p != null) canvas.add(p);
         rowPanels.add(p);
         float th = Minecraft.getInstance().font.lineHeight;
-        TextNode t = canvas.add(TextNode.of(label).at(x + opt.textIndent(), y + (opt.height() - th) / 2 + 1)
+        TextNode t = canvas.add(rowText(label, w).at(x + opt.textIndent(), y + (opt.height() - th) / 2 + 1)
                 .color(enabled ? opt.textColor() : opt.disabledColor()).shadow(opt.textShadow() && enabled));
         rowTexts.add(t);
-        rows.add(new Row(y, y + opt.height(), index, enabled));
+        rows.add(new Row(y, y + h, index, enabled));
     }
 
     // ---------------------------------------------------------------- wait_for progress

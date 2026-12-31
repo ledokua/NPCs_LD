@@ -1,0 +1,140 @@
+{
+  "title": "Hand it to somebody else",
+  "description": "For the dialog of a second NPC: this one takes the same quest too, with an ending and a reward of its own. Whoever is handed the quest first is the only one. Give both endings reputation to make it a choice.",
+  "quest": "new_quest",
+  "graph": {
+    "nodes": [
+      {
+        "id": "is_ready",
+        "type": "npcs_ld:condition",
+        "pos": {
+          "x": 0,
+          "y": 0
+        },
+        "condition": {
+          "type": "npcs_ld:quest",
+          "quest": "new_quest",
+          "state": "ready"
+        }
+      },
+      {
+        "id": "ask",
+        "type": "npcs_ld:dialog",
+        "pos": {
+          "x": 240,
+          "y": 0
+        },
+        "text": "I hear you have something. I would pay well for it.",
+        "priority": 10
+      },
+      {
+        "id": "o_give",
+        "type": "npcs_ld:option",
+        "pos": {
+          "x": 520,
+          "y": -60
+        },
+        "text": "It is yours."
+      },
+      {
+        "id": "o_keep",
+        "type": "npcs_ld:option",
+        "pos": {
+          "x": 520,
+          "y": 60
+        },
+        "text": "It is meant for somebody else."
+      },
+      {
+        "id": "pity",
+        "type": "npcs_ld:dialog",
+        "pos": {
+          "x": 780,
+          "y": 100
+        },
+        "text": "A pity."
+      },
+      {
+        "id": "quest_end",
+        "type": "npcs_ld:quest_end",
+        "pos": {
+          "x": 780,
+          "y": -60
+        },
+        "quest": "new_quest",
+        "outcome": "other",
+        "text": "You gave it to somebody else."
+      },
+      {
+        "id": "reward",
+        "type": "npcs_ld:action",
+        "pos": {
+          "x": 1060,
+          "y": -80
+        },
+        "actions": [
+          {
+            "title": "emerald",
+            "action": {
+              "type": "npcs_ld:give_item",
+              "item": "minecraft:emerald",
+              "count": 12
+            }
+          }
+        ]
+      },
+      {
+        "id": "thanks",
+        "type": "npcs_ld:dialog",
+        "pos": {
+          "x": 1340,
+          "y": -80
+        },
+        "text": "A pleasure. Not a word about this."
+      }
+    ],
+    "edges": [
+      {
+        "from": "is_ready",
+        "to": "ask",
+        "from_port": "true"
+      },
+      {
+        "from": "ask",
+        "to": "o_give",
+        "from_port": "options"
+      },
+      {
+        "from": "ask",
+        "to": "o_keep",
+        "from_port": "options"
+      },
+      {
+        "from": "o_give",
+        "to": "quest_end"
+      },
+      {
+        "from": "o_keep",
+        "to": "pity"
+      },
+      {
+        "from": "quest_end",
+        "to": "reward"
+      },
+      {
+        "from": "quest_end",
+        "to": "pity",
+        "from_port": "not_ready"
+      },
+      {
+        "from": "reward",
+        "to": "thanks"
+      }
+    ],
+    "entries": [
+      {
+        "target": "is_ready"
+      }
+    ]
+  }
+}

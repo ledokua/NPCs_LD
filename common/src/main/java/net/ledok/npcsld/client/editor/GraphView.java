@@ -732,12 +732,14 @@ public final class GraphView extends CanvasGroup implements Interactive {
         PortWidget from = wireFrom;
         ContextMenu menu = ContextMenu.create().width(120);
         boolean any = false;
+        boolean[] questHeader = { false };
         boolean insideGroup = !model.path().isEmpty();
         for (NodeFactory.Entry e : NodeFactory.PALETTE) {
             if (!NodeFactory.availableAt(e.type(), insideGroup)) continue;
             PortDef match = compatiblePort(from, e.type());
             if (match == null) continue;
             any = true;
+            if (NodeFactory.isQuest(e.type()) && !questHeader[0]) { questHeader[0] = true; menu.separator(); }
             menu.item("Add " + e.label(), () -> {
                 GraphNode n = NodeFactory.create(e.type(), model, new NodePos(
                         Math.round(from.port().dir() == PortDef.Direction.OUT ? w[0] : w[0] - NodeWidget.WIDTH), Math.round(w[1] - NodeWidget.HEADER)));
@@ -969,8 +971,19 @@ public final class GraphView extends CanvasGroup implements Interactive {
         ContextMenu menu = ContextMenu.create().width(120);
         boolean insideGroup = !model.path().isEmpty();
         for (NodeFactory.Entry e : NodeFactory.PALETTE) {
-            if (NodeFactory.availableAt(e.type(), insideGroup)) menu.item("Add " + e.label(), () -> addNodeAt(e.type(), w[0], w[1]));
+            if (NodeFactory.availableAt(e.type(), insideGroup) && !NodeFactory.isQuest(e.type())) menu.item("Add " + e.label(), () -> addNodeAt(e.type(), w[0], w[1]));
         }
+        menu.submenu("Quest", () -> {
+            ContextMenu quest = ContextMenu.create().width(170);
+            for (NodeFactory.Entry e : NodeFactory.PALETTE) {
+                if (NodeFactory.isQuest(e.type())) quest.item("Add " + e.label(), () -> addNodeAt(e.type(), w[0], w[1]));
+            }
+            quest.separator();
+            quest.item("Insert a ready quest…", () -> QuestTemplatePopup.insert(c, this, w[0], w[1]));
+            quest.item(new ContextMenu.Item(net.minecraft.network.chat.Component.literal("Save selection as a template…"),
+                    () -> QuestTemplatePopup.save(c, this), !selection.isEmpty()));
+            return quest;
+        });
         if (model.hasClipboard()) menu.item("Paste", "Ctrl+V", () -> selectCreated(model.pasteAt(w[0], w[1])));
         menu.item("Reset view", () -> { world.transform.translate(40, 40).scale(1); gridOx = gridOy = 0; });
         menu.open(c, rootX, rootY);
@@ -1194,7 +1207,11 @@ public final class GraphView extends CanvasGroup implements Interactive {
                 GraphNode from = g.node(e.fromNode());
                 boolean flow = from != null && from.port(e.fromPort(), PortDef.Direction.OUT).map(p -> p.kind() == PortDef.Kind.FLOW).orElse(true);
                 int color = flow ? wireColor(g, e) : 0xFFFFB703;
-                drawWire(ctx, pts, color, 1.5f);
+                // What a quest follows by itself, without anybody talking, is dashed.
+                if (from instanceof net.ledok.npcsld.dialog.node.QuestNode && !e.fromPort().equals(PortDef.NEXT)
+                        && (e.fromPort().equals(net.ledok.npcsld.dialog.node.QuestNode.ADVANCED) || e.fromPort().equals(net.ledok.npcsld.dialog.node.QuestStartNode.FAILED_PORT))) {
+                    dashed(ctx, pts, color, 1.5f);
+                } else drawWire(ctx, pts, color, 1.5f);
             }
             for (EntryEdge en : g.entries()) {
                 float[] a = portWorld(EntryWidget.ID, EntryWidget.port());
@@ -1215,6 +1232,30 @@ public final class GraphView extends CanvasGroup implements Interactive {
                 for (float[] c : wireSegments(pts)) curve(ctx, c, color, width);
             } else {
                 for (List<org.joml.Vector2f> poly : stylePolylines(pts)) polyline(ctx, poly, color, width);
+            }
+        }
+
+        private void dashed(CanvasRenderContext ctx, float[][] pts, int color, float width) {
+            List<List<org.joml.Vector2f>> lines = stylePolylines(pts);
+            float dash = 7, gap = 5, left = dash;
+            boolean on = true;
+            for (List<org.joml.Vector2f> line : lines) {
+                List<org.joml.Vector2f> piece = new ArrayList<>();
+                for (int i = 0; i + 1 < line.size(); i++) {
+                    org.joml.Vector2f a = line.get(i), b = line.get(i + 1);
+                    float length = a.distance(b), done = 0;
+                    if (on && piece.isEmpty()) piece.add(a);
+                    while (length - done > left) {
+                        done += left;
+                        org.joml.Vector2f at = new org.joml.Vector2f(a).lerp(b, done / length);
+                        if (on) { piece.add(at); polyline(ctx, piece, color, width); piece = new ArrayList<>(); } else piece.add(at);
+                        on = !on;
+                        left = on ? dash : gap;
+                    }
+                    left -= length - done;
+                    if (on) piece.add(b);
+                }
+                polyline(ctx, piece, color, width);
             }
         }
 

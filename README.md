@@ -14,7 +14,7 @@ nothing extra to install.
 [Getting started](#getting-started) · [The dialog editor](#the-dialog-editor) · [Node types](#node-types) ·
 [How a line is presented](#how-a-line-is-presented) · [Free-walk quests](#free-walk-quests-pinned--wait-for) ·
 [Conditions](#conditions) · [Actions](#actions) ·
-[Placeholders](#placeholders) · [Text formatting](#text-formatting) · [Idle loops](#idle-loops-speech-bubbles) · [The NPC editor](#the-npc-editor) ·
+[Placeholders](#placeholders) · [Text formatting](#text-formatting) · [Idle loops](#idle-loops-speech-bubbles) · [Quests](#quests) · [Reputation](#reputation) · [The quest journal](#the-quest-journal) · [The NPC editor](#the-npc-editor) ·
 [Styles](#styles--one-file-dialogs-and-bubbles) · [Style editor](#the-in-game-style-editor) · [Presets](#npc-presets--one-file-everything) ·
 [Datapacks & resource packs](#datapacks--resource-packs) · [Commands](#commands) ·
 [File locations](#file-locations) · [Addon API](#addon-api) · [Compatibility](#compatibility) ·
@@ -94,6 +94,10 @@ fine — while datapack files go through vanilla's strict JSON parser.
 | **Random** | `in`, `out1…outN` | Picks one wired output at random, by weight. |
 | **Split** | `in`, `out1…outN` | Runs **every** wired exit, top to bottom. |
 | **Merge** | `in1…inN`, `next` | A junction: many wires arrive, one leaves. |
+| **Quest** | `in`, `next`, `advanced`, `locked`, `failed` | Gives a [quest](#quests); also its first step. |
+| **Quest step** | `in`, `next`, `advanced` | The next thing to do in a quest. |
+| **Quest end** | `in`, `next`, `not_ready` | One of the quest's endings. The reward goes behind `next`. |
+| **Quest fails** | `in`, `next` | Fails the quest. |
 | **Bubble** | `in`, `visible`, `next` | A speech bubble above the NPC's head — see [idle loops](#idle-loops-speech-bubbles). |
 | **Passive Entry** | `next` | Where the NPC's idle loop starts. |
 | **Group** | from its pins | A nested sub-graph. |
@@ -469,6 +473,89 @@ restarts after the passive entry's *restart delay*, so a chain that loops throug
 
 Bubbles also work inside a conversation as an aside: the bubble pops up and the flow continues at once.
 
+## Quests
+
+A quest is made of nodes in dialogs, so everything a dialog can do is at hand: right-click the graph ▸
+**Quest** ▸ **Insert a ready quest…**, choose what it is about, and a whole quest stands there, offer,
+reminder and reward included. Change the words and the objectives and save. You can keep your own templates
+the same way: select nodes ▸ **Quest** ▸ **Save selection as a template…**.
+
+- **Steps.** The *Quest* node is step 1, every *Quest step* another. A step has objectives: bring items, defeat
+  mobs (how, where, from how far, at what time), reach a place, hold it, hide something there, or any
+  [condition](#conditions) that makes sense outside a conversation. All of them, any one, or one after
+  another; an objective may be optional or stay hidden until it is done.
+- **Going on by itself.** Wire `advanced` and the quest moves on the moment the step is done, wherever the
+  player is. Leave it unwired and the player comes back to talk.
+- **More than one ending.** Put a *Quest end* into the dialogs of several NPCs and the player decides who
+  gets it. Each ending has its own reward and its own effect on [reputation](#reputation). What players are
+  told beforehand is up to you: nothing, only the direction (▲/▼), or the numbers.
+- **Rules.** Which quests come before, conditions for taking it, quests that cannot go together, a time limit,
+  failing on death, whether and when it can be repeated or tried again.
+
+Nodes that name the same quest belong together, whichever dialog they are in. A player's progress is their
+own; with
+`share_kills` players near the killer are credited too. Exact formats are in
+[`docs/FORMAT.md`](docs/FORMAT.md).
+
+**The overview** (`/npcs_ld quests editor`, or **≡ → Quests…** in the editor) shows everything together:
+
+- **Quests** lists them by branch, with their steps, endings and problems. A click on a line goes to its node,
+  **+ new quest…** starts one, and **try** puts you into a step.
+- **Map** shows one branch at a time, as players see it. Drag from one quest to another and the other opens
+  after it; right-click a quest for more. A quest belongs to the branch of the NPC it is taken from, unless
+  you give it a branch of your own.
+- **Reputation** makes and edits reputations.
+- **Settings** switches every part on or off for the whole server: quests or reputation altogether, each rule,
+  and what players are shown. The same is `/npcs_ld quests settings`. What players have done is kept while
+  something is off.
+
+Nothing of this is needed: an NPC without quests, and a server without any, work as they always did.
+
+## Reputation
+
+A reputation is how an NPC, or a whole group of them, regards each player: a number with named levels, from
+hostile to honored unless you name your own. Give an NPC one in its own panel in the NPC editor; those that
+share one are a group, and one without any has no opinion.
+
+A **tie** passes a share of every gain on to another reputation. Above zero that is a friend; below zero a
+rival, offended by what you do for the other. That is all it takes for a quest handed to one NPC to cost
+regard with another.
+
+Reputation is changed by a quest's endings, by the **reputation** action and by commands. The **reputation**
+condition reads it, so that a level can open a line, a quest or a shop. An NPC's **visible when** goes
+further: only players who meet its conditions see it at all.
+
+## The quest journal
+
+The [quests](#quests) you make in dialogs appear here by themselves, and mods that bring quests of their own
+can show them too (see [`API.md`](API.md)). On a server with neither, nothing below appears on anyone's screen
+and the key does nothing.
+
+`/npcs_ld journal` opens the journal, for every player, and so does a key of their choice: *Quest journal* under
+Controls ▸ NPCs_LD, unbound at first like the mod's other keys. It shows quests by category on the left, those waiting for their reward first, and the chosen one in full
+on the right — who gave it and how far away they are, what is left to do, the story, the rewards. Completed
+and failed quests move to a tab of their own. A long list gets a search field. The same key or Esc closes it.
+
+A quest that has been taken also stands in the **quest list** at the edge of the screen, with its counters and, once it
+is done, the way back: a distance and an arrow. Three show at a time unless the player
+sets another number; the last line says how many more wait in the journal. Untick **Show on the screen** in the journal, or click the eye beside a quest there, to take it off the list;
+**Only this one** takes off all the others. A second key, *Hide / show the quest list*, does that with the whole list. The gear in the journal opens its settings with a live preview:
+when the list shows (always, only for a while after something changes, or never), its side, height, size and background.
+The list never takes clicks, keeps clear of the chat by saying less when there is little room, and steps aside for
+dialogs, the open chat, other screens and F1. The choices are the player's own and live in `config/npcs_ld/journal.json`.
+
+**The map** is there as soon as quests come after one another. On the left stand its branches, one for each
+NPC who gives quests, with how many are done; the map shows the chosen one. Quests of other branches that lead
+into it, or out of it, are faded cards, and a click on one goes over to its branch. The search finds a quest
+in any branch, **Finished ones** hides what is done, and the map moves by dragging and zooms with the wheel.
+
+**Reputation** lists the [reputations](#reputation) the player has met, with the level and what is missing to
+the next one.
+
+NPCs with business for the player wear a mark: a gold **!** for a quest to take, a green **?** when a reward is waiting,
+a grey **?** while their quest is under way. A speech bubble hides the mark while it is up. The marks can be switched off
+in the same settings.
+
 ## The NPC editor
 
 The head button in the editor toolbar switches to the NPC editor (Esc goes back):
@@ -477,7 +564,8 @@ The head button in the editor toolbar switches to the NPC editor (Esc goes back)
 - **Model**: the player model — or any living mob (skeleton, blaze, villager, …) rendered in the NPC's
   place, from a searchable list. Mob models animate themselves, follow the NPC's head and body rotation,
   wear its equipment and scale with it; the pose editor applies to the player model only.
-- **Skin** (player model): bundled (steve, alex, …), any player's skin by name, or a skin PNG URL.
+- **Skin** (player model): bundled (steve, alex, …), a skin texture from a mod or resource pack
+  (`my_pack:npc/baker` is `assets/my_pack/textures/npc/baker.png`), any player's skin by name, or a skin PNG URL.
 - **Pose editor** — tabs for *Default* (named poses plus your saved ones), *Basic* (rotations), *Advanced*
   (+ pivot offsets) and *Custom* (+ scales); per-part visibility checkboxes and ✎ for exact values. Drag the
   preview to rotate, scroll to zoom. Poses save to `config/npcs_ld/poses/*.json`.
@@ -684,15 +772,21 @@ they always match the current schema.
 pack.mcmeta
 data/npcs_ld_example/npc_dialogs/guide.json    →  dialog  npcs_ld_example:guide
 data/npcs_ld_example/npc_presets/guide.json    →  preset  npcs_ld_example:guide
+data/npcs_ld_example/npc_*/smith.json, mayor.json  →  a quest for two NPCs who are rivals
 ```
 
 ```
 /npcs_ld npc spawn preset npcs_ld_example:guide
+/npcs_ld npc spawn preset npcs_ld_example:smith
+/npcs_ld npc spawn preset npcs_ld_example:mayor
 ```
 
 The `guide` dialog is a small tour of the newer features: an `in_world` line you can walk around, a
 self-continuing narration line, a **Split** firing two actions plus a line, a **Merge** collecting both
 endings, and an idle loop whose bubble is hushed while you are talking to the NPC.
+
+The smith gives the quest *Lost iron*, and the mayor would like the iron too. Hand it to either and the other thinks less of
+you: two dialogs, two [reputations](#reputation) and a tie between them.
 
 **[`docs/examples/resourcepack`](docs/examples/resourcepack)** — copy into `resourcepacks/` and enable it:
 
@@ -718,6 +812,9 @@ The **whole `/npcs_ld` tree requires operator level 2**, not just spawning.
 /npcs_ld npc set <npc> style <id>|none
 /npcs_ld npc set <npc> invulnerable|namevisible <bool>
 /npcs_ld npc set <npc> scale <0.1–10>
+/npcs_ld npc set <npc> reputation <id>|none  whose regard it speaks for
+/npcs_ld npc set <npc> visible_when always|<conditions>   who sees it (JSON)
+/npcs_ld npc find [text]                     where NPCs stand
 /npcs_ld npc export <npc> <preset> [world]   write a one-file preset (config folder, or the world's)
 /npcs_ld npc presets                         list presets from every source
 /npcs_ld npc remove <npc>                    remove an NPC
@@ -734,6 +831,18 @@ The **whole `/npcs_ld` tree requires operator level 2**, not just spawning.
 /npcs_ld flags set <player> <key> <value…>
 /npcs_ld flags clear <player> <key>
 /npcs_ld flags reset <player>
+/npcs_ld quests list|check|reload            every quest / what is wrong with them / re-read the settings
+/npcs_ld quests info <quest> [player]        how the quest is made and where the player stands in it
+/npcs_ld quests take|fail|forget <players> <quest>
+/npcs_ld quests step <players> <quest> <step>
+/npcs_ld quests complete <players> <quest> [ending]   without the dialog's rewards
+/npcs_ld quests event <players> <event> [times]       for "something happened" objectives
+/npcs_ld quests settings [key] [value]       switch any part on or off
+/npcs_ld quests editor                       the overview: quests, map, reputation, settings
+/npcs_ld reputation list [player] | reload
+/npcs_ld reputation get <player> <id>
+/npcs_ld reputation add|set <players> <id> <points>
+/npcs_ld reputation clear <players> <id>
 ```
 
 Poses and everything else on the NPC — no gravity, silent, equipment and hidden slots, mob model, per-part
@@ -752,13 +861,19 @@ pose values — have no command form: use the NPC editor (or `/data modify entit
 | Styles (this client) | `config/npcs_ld/styles/…` → `config:sub/name` (the style editor saves here) |
 | Poses (client) | `config/npcs_ld/poses/` |
 | Editor settings | `config/npcs_ld/editor.json` |
-| Dialog flags | `<world>/data/npcs_ld/flags.dat` |
+| Journal settings (this client) | `config/npcs_ld/journal.json` |
+| Reputations (world / instance / datapack) | `<world>/data/npcs_ld/reputations/…`, `config/npcs_ld/reputations/…`, `data/<ns>/npc_reputations/…` |
+| Quest settings (server) | `config/npcs_ld/quests.json` |
+| Quest templates (instance / datapack) | `config/npcs_ld/quest_templates/…`, `data/<ns>/quest_templates/…` |
+| Dialog flags, where a player is in each quest | `<world>/data/npcs_ld/flags.dat` |
+| Quest progress, reputation points | `<world>/data/npcs_ld/quests.dat`, `reputation.dat` |
 | Parked conversations | `<world>/data/npcs_ld/parked.dat` |
 
 ## Addon API
 
 Other mods can register their own conditions, actions and node types through the `npcs_ld` and
-`npcs_ld_client` entrypoints — see [`API.md`](API.md).
+`npcs_ld_client` entrypoints, work with the quests and reputations made in dialogs, and show quests of their
+own in the journal — see [`API.md`](API.md).
 
 ## Compatibility
 

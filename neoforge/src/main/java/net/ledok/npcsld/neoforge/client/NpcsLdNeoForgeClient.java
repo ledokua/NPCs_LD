@@ -28,7 +28,7 @@ public final class NpcsLdNeoForgeClient {
         // Addons register editor forms (and palette entries) as ServiceLoader providers of NpcsLdClientAddon.
         ServiceLoader.load(NpcsLdClientAddon.class).forEach(NpcsLdClientAddon::registerClient);
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent e) ->
-                e.register(net.ledok.npcsld.client.NpcsLdKeys.TOGGLE_PINNED));
+                net.ledok.npcsld.client.NpcsLdKeys.ALL.forEach(e::register));
         modBus.addListener((RegisterClientReloadListenersEvent e) -> {
             e.registerReloadListener(DialogStyles.get());
             e.registerReloadListener(net.ledok.npcsld.client.dialog.InlineTextures.RELOAD);

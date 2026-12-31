@@ -13,6 +13,8 @@ public final class NpcsLdClient {
     private static void frame(float partialTick) {
         ClientDialogState.tickOverlay(partialTick);
         net.ledok.npcsld.client.npc.NpcBubbles.tick();
+        net.ledok.npcsld.client.quest.QuestTrackerHud.frame();
+        net.ledok.npcsld.client.quest.QuestNotices.frame();
     }
 
     /**
@@ -21,6 +23,7 @@ public final class NpcsLdClient {
      */
     public static void clientTick() {
         net.ledok.npcsld.client.watch.ClientWatches.tick();
+        net.ledok.npcsld.client.quest.JournalKeys.tick();
     }
 
     /**
@@ -53,9 +56,12 @@ public final class NpcsLdClient {
         // The stage above is dead outside a world, so it can never notice the world went away.
         net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(ClientDialogState::onDisconnected);
         net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(net.ledok.npcsld.client.editor.LangKeys::clear);
+        net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(net.ledok.npcsld.client.quest.ClientJournal::onDisconnected);
         // Screens the screen_open condition can name without knowing class names.
         net.ledok.npcsld.client.watch.ClientScreenAliases.register("inventory",
                 s -> s instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen);
+        net.ledok.npcsld.client.watch.ClientScreenAliases.register("npcs_ld:journal",
+                s -> s instanceof net.ledok.npcsld.client.quest.QuestJournalScreen);
         // Editor pickers for the client-reported conditions: every key mapping on this client (vanilla and
         // modded), labelled with its translated name and current binding; and the registered screen aliases.
         net.ledok.npcsld.client.editor.SuggestionPicker.register("@keys",

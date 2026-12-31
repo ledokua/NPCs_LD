@@ -32,11 +32,16 @@ public final class PlayerFlagsData extends SavedData {
                 new Factory<>(PlayerFlagsData::new, PlayerFlagsData::load, null), NAME);
     }
 
+    /** The server whose folder is there: asking the disk again with every flag read would cost a busy server whole ticks. */
+    private static java.lang.ref.WeakReference<MinecraftServer> ensured = new java.lang.ref.WeakReference<>(null);
+
     /** Vanilla writes {@code data/<name>.dat} without creating parent folders. */
     public static void ensureDataDir(MinecraftServer server) {
+        if (ensured.get() == server) return;
         Path dir = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(DATA_DIR);
         try {
             Files.createDirectories(dir);
+            ensured = new java.lang.ref.WeakReference<>(server);
         } catch (IOException e) {
             NpcsLd.LOGGER.error("Could not create {}", dir, e);
         }

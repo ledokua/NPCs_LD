@@ -27,6 +27,10 @@ public final class ActionTypes {
     public static final ActionType<FlagOpAction> FLAG = register("flag", new ActionType<>(FlagOpAction.CODEC));
     public static final ActionType<CloseScreenAction> CLOSE_SCREEN = register("close_screen", new ActionType<>(CloseScreenAction.CODEC));
     public static final ActionType<HealAction> HEAL = register("heal", new ActionType<>(HealAction.CODEC));
+    public static final ActionType<ReputationAction> REPUTATION = register("reputation", new ActionType<>(ReputationAction.CODEC));
+    public static final ActionType<QuestAction> QUEST = register("quest", new ActionType<>(QuestAction.CODEC));
+    public static final ActionType<QuestDeliverAction> QUEST_DELIVER = register("quest_deliver", new ActionType<>(QuestDeliverAction.CODEC));
+    public static final ActionType<QuestEventAction> QUEST_EVENT = register("quest_event", new ActionType<>(QuestEventAction.CODEC));
 
     private ActionTypes() {}
 

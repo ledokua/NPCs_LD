@@ -4,6 +4,8 @@ import com.mojang.authlib.GameProfile;
 import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.npc.ModelType;
 import net.ledok.npcsld.npc.SkinSource;
+import net.ledok.npcsld.client.dialog.InlineTextures;
+import net.ledok.npcsld.util.ImagePlaceholders;
 import net.ledok.vectorlib.platform.Services;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.HttpTexture;
@@ -19,6 +21,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,7 +34,10 @@ public final class NpcSkins {
     public record Resolved(ResourceLocation texture, boolean slim) {}
 
     public static final Set<String> DEFAULT_NAMES = Set.of("steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri");
-    private static final Resolved STEVE = new Resolved(DefaultPlayerSkin.getDefaultTexture(), false);
+    private static final ResourceLocation STEVE_WIDE = ResourceLocation.withDefaultNamespace("textures/entity/player/wide/steve.png"),
+            STEVE_SLIM = ResourceLocation.withDefaultNamespace("textures/entity/player/slim/steve.png");
+    /** Stands in for a skin that isn't there, or not yet; which file it is depends on the model it goes on. */
+    private static final Resolved STEVE = new Resolved(STEVE_WIDE, false);
 
     private static final Map<SkinSource, Resolved> RESOLVED = new ConcurrentHashMap<>();
     private static final Set<SkinSource> PENDING = ConcurrentHashMap.newKeySet();
@@ -57,8 +63,11 @@ public final class NpcSkins {
         if (source instanceof SkinSource.Default d) {
             return new Resolved(defaultTexture(d.name(), slim), slim);
         }
-        return new Resolved(r.texture(), slim);
+        return new Resolved(r == STEVE ? steve(slim) : r.texture(), slim);
     }
+
+    /** Names like {@code my_pack:npc/baker} and the texture files they mean, by the rules of {@code {image:}}. */
+    private static final Map<String, Optional<ResourceLocation>> PACK_TEXTURES = new ConcurrentHashMap<>();
 
     /** Default skins' textures, wide then slim, made once per name. */
     private static final Map<SkinSource.Default, ResourceLocation[]> DEFAULT_TEXTURES = new ConcurrentHashMap<>();
@@ -69,17 +78,20 @@ public final class NpcSkins {
      * the default skin shows until it has loaded.
      */
     public static ResourceLocation texture(SkinSource source, ModelType model) {
+        if (source instanceof SkinSource.Default d && d.name().indexOf(':') >= 0) return defaultTexture(d.name(), defaultSkinSlim(d, model));
         if (source instanceof SkinSource.Default d) {
             ResourceLocation[] both = DEFAULT_TEXTURES.computeIfAbsent(d,
                     k -> new ResourceLocation[] { defaultTexture(k.name(), false), defaultTexture(k.name(), true) });
             return both[defaultSkinSlim(d, model) ? 1 : 0];
         }
         Resolved r = RESOLVED.get(source);
-        if (r != null) return r.texture();
+        if (r != null) return r == STEVE ? steve(model == ModelType.SLIM) : r.texture();
         if (source instanceof SkinSource.Player p) startPlayerLookup(p);
         else if (source instanceof SkinSource.Url u) startDownload(u);
-        return STEVE.texture();
+        return steve(model == ModelType.SLIM);
     }
+
+    private static ResourceLocation steve(boolean slim) { return slim ? STEVE_SLIM : STEVE_WIDE; }
 
     private static boolean defaultSkinSlim(SkinSource.Default d, ModelType model) {
         return model == ModelType.SLIM || (model == ModelType.AUTO && d.name().equalsIgnoreCase("alex"));
@@ -91,6 +103,12 @@ public final class NpcSkins {
     }
 
     private static ResourceLocation defaultTexture(String name, boolean slim) {
+        if (name.indexOf(':') >= 0) {
+            // Read once per resource reload; a client without the pack sees Steve, not a missing texture.
+            ResourceLocation own = PACK_TEXTURES.computeIfAbsent(name,
+                    k -> Optional.ofNullable(ResourceLocation.tryParse(k)).map(ImagePlaceholders::texturePath)).orElse(null);
+            return own != null && InlineTextures.info(own).isPresent() ? own : steve(slim);
+        }
         String n = DEFAULT_NAMES.contains(name.toLowerCase(Locale.ROOT)) ? name.toLowerCase(Locale.ROOT) : "steve";
         return ResourceLocation.withDefaultNamespace("textures/entity/player/" + (slim ? "slim" : "wide") + "/" + n + ".png");
     }

@@ -5,13 +5,15 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.dialog.DialogContext;
+import net.ledok.npcsld.dialog.node.QuestNode;
 
 import java.util.Optional;
 
 /**
  * Tests a dialog flag. Without an op: true when the flag is set (and, if {@code value} is given, equals
  * it) — the original behavior. With an op, compares: equals / not equals as text, the ordered ops as
- * numbers (an unset flag counts as 0 there, and fails is_set / equals).
+ * numbers (an unset flag counts as 0 there, and fails is_set / equals). A quest that is {@code completed} is past every
+ * step, so there that word is larger than any number.
  */
 public record FlagCondition(String key, Optional<String> value, Optional<Op> op) implements Condition {
     public enum Op {
@@ -52,7 +54,8 @@ public record FlagCondition(String key, Optional<String> value, Optional<Op> op)
 
     private static double num(Optional<String> s) { return s.map(FlagCondition::num).orElse(0d); }
 
-    private static double num(String s) {
+    static double num(String s) {
+        if (s.equals(QuestNode.COMPLETED)) return Double.POSITIVE_INFINITY;
         try { return Double.parseDouble(s.trim()); } catch (NumberFormatException e) { return 0; }
     }
 }

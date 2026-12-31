@@ -39,8 +39,7 @@ public final class NpcsLdFabricClient implements ClientModInitializer {
         var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
         if (loader.isModLoaded("economy_ld")) new net.ledok.npcsld.fabric.compat.economy.EconomyLdClient().registerClient();
         if (loader.isModLoaded("trinkets")) new net.ledok.npcsld.fabric.compat.trinkets.TrinketsClient().registerClient();
-        net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.registerKeyBinding(
-                net.ledok.npcsld.client.NpcsLdKeys.TOGGLE_PINNED);
+        net.ledok.npcsld.client.NpcsLdKeys.ALL.forEach(net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper::registerKeyBinding);
         net.ledok.npcsld.fabric.FabricReload.register(PackType.CLIENT_RESOURCES, NpcsLd.id("dialog_styles"), DialogStyles.get());
         net.ledok.npcsld.fabric.FabricReload.register(PackType.CLIENT_RESOURCES, NpcsLd.id("inline_textures"),
                 net.ledok.npcsld.client.dialog.InlineTextures.RELOAD);
@@ -67,5 +66,15 @@ public final class NpcsLdFabricClient implements ClientModInitializer {
                 (payload, context) -> net.ledok.npcsld.client.watch.ClientWatches.handle(payload));
         ClientPlayNetworking.registerGlobalReceiver(DialogPayloads.WaitProgress.TYPE,
                 (payload, context) -> ClientDialogState.handleWaitProgress(payload));
+        ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.JournalPayloads.Entries.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.quest.ClientJournal.handle(payload));
+        ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.JournalPayloads.Open.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.quest.JournalKeys.open());
+        ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.JournalPayloads.Notice.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.quest.QuestNotices.handle(payload));
+        ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.ReputationPayloads.Standings.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.quest.ClientStandings.handle(payload));
+        ClientPlayNetworking.registerGlobalReceiver(net.ledok.npcsld.network.QuestEditorPayloads.Answer.TYPE,
+                (payload, context) -> net.ledok.npcsld.client.editor.QuestLibrary.handle(payload));
     }
 }

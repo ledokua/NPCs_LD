@@ -36,7 +36,40 @@ public final class NodeFactory {
             new Entry("Bubble", NodeTypes.BUBBLE, 0xFF9BF6FF),
             new Entry("Group", NodeTypes.GROUP, 0xFF8D99AE),
             new Entry("Input", NodeTypes.INPUT, 0xFFFFD166),
-            new Entry("Output", NodeTypes.OUTPUT, 0xFFF4845F)));
+            new Entry("Output", NodeTypes.OUTPUT, 0xFFF4845F),
+            new Entry("Quest", NodeTypes.QUEST_START, 0xFFFFC94A),
+            new Entry("Quest step", NodeTypes.QUEST_STEP, 0xFFE8B04A),
+            new Entry("Quest end", NodeTypes.QUEST_END, 0xFF7FC97F),
+            new Entry("Quest fails", NodeTypes.QUEST_FAIL, 0xFFE0726B)));
+
+    /** The nodes quests are made of stand in a menu of their own. */
+    public static boolean isQuest(NodeType<?> type) {
+        return type == NodeTypes.QUEST_START || type == NodeTypes.QUEST_STEP || type == NodeTypes.QUEST_END || type == NodeTypes.QUEST_FAIL;
+    }
+
+    /** The quest a new node most likely belongs to: the dialog's only or last one, else one named after the dialog. */
+    private static String questFor(EditorModel model, boolean fresh) {
+        List<net.ledok.npcsld.dialog.node.QuestNode> have = QuestLibrary.nodes(model.root());
+        if (!fresh && !have.isEmpty()) return have.get(have.size() - 1).quest();
+        String base = model.id().getPath().replace('/', '_');
+        String id = base;
+        for (int i = 2; ; i++) {
+            String now = id;
+            if (have.stream().noneMatch(q -> q.quest().equals(now)) && !QuestLibrary.quests().containsKey(now)) return now;
+            id = base + "_" + i;
+        }
+    }
+
+    /** One past the last step there is. */
+    private static int stepFor(EditorModel model, String quest) {
+        int last = 1;
+        for (var q : QuestLibrary.nodes(model.root())) {
+            if (q.quest().equals(quest) && q instanceof net.ledok.npcsld.dialog.node.QuestStepNode s) last = Math.max(last, s.step());
+        }
+        var known = QuestLibrary.quests().get(quest);
+        if (known != null) for (var s : QuestLibrary.objects(known, "steps")) last = Math.max(last, s.get("step").getAsInt());
+        return last + 1;
+    }
 
     /** Read-only view of the add-node palette. */
     public static final List<Entry> PALETTE = java.util.Collections.unmodifiableList(PALETTE_ENTRIES);
@@ -102,6 +135,18 @@ public final class NodeFactory {
                     .build();
             return new GroupNode(GraphNode.Common.of(model.freshId("group")), "Group", sub).withPos(pos);
         }
+        if (type == NodeTypes.QUEST_START) return new net.ledok.npcsld.dialog.node.QuestStartNode(GraphNode.Common.of(model.freshId("quest_start")), questFor(model, true),
+                new net.ledok.npcsld.dialog.node.QuestStartNode.About(Component.literal("New quest"), "side", java.util.Optional.empty(), net.ledok.npcsld.dialog.node.QuestStartNode.Ahead.USUAL, ""),
+                net.ledok.npcsld.dialog.node.QuestStartNode.Rules.DEFAULT, net.ledok.npcsld.quest.QuestStage.EMPTY).withPos(pos);
+        if (type == NodeTypes.QUEST_STEP) {
+            String quest = questFor(model, false);
+            return new net.ledok.npcsld.dialog.node.QuestStepNode(GraphNode.Common.of(model.freshId("quest_step")), quest, stepFor(model, quest), false,
+                    net.ledok.npcsld.quest.QuestStage.EMPTY).withPos(pos);
+        }
+        if (type == NodeTypes.QUEST_END) return new net.ledok.npcsld.dialog.node.QuestEndNode(GraphNode.Common.of(model.freshId("quest_end")), questFor(model, false),
+                net.ledok.npcsld.dialog.node.QuestEndNode.Ending.DEFAULT).withPos(pos);
+        if (type == NodeTypes.QUEST_FAIL) return new net.ledok.npcsld.dialog.node.QuestFailNode(GraphNode.Common.of(model.freshId("quest_fail")), questFor(model, false),
+                Component.empty(), java.util.Map.of()).withPos(pos);
         if (type == NodeTypes.INPUT) return new net.ledok.npcsld.dialog.node.InputPinNode(GraphNode.Common.of(model.freshId("in"))).withPos(pos);
         if (type == NodeTypes.OUTPUT) return new net.ledok.npcsld.dialog.node.OutputPinNode(GraphNode.Common.of(model.freshId("out"))).withPos(pos);
         throw new IllegalArgumentException("No factory for " + type);

@@ -44,6 +44,14 @@ public record GiveItemAction(Holder<Item> item, int count, Optional<DataComponen
     public ActionType<?> type() { return ActionTypes.GIVE_ITEM; }
 
     @Override
+    public void describeReward(java.util.List<ItemStack> items, java.util.List<net.minecraft.network.chat.Component> notes) {
+        ItemStack stack = new ItemStack(item, Math.min(count, 999));
+        data.ifPresent(stack::applyComponents);
+        if (powerLevel > 0 && POWER_SCALER != null) POWER_SCALER.accept(stack, powerLevel);
+        items.add(stack);
+    }
+
+    @Override
     public void execute(DialogContext ctx) {
         int remaining = count;
         int max = item.value().getDefaultMaxStackSize();

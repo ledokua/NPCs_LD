@@ -32,7 +32,32 @@ class ParkedSessionsStoreTest {
 
     private static ParkedSessionsData.Parked parked(String graph, String wait) {
         return new ParkedSessionsData.Parked(ResourceLocation.parse(graph), Optional.empty(), Optional.empty(),
-                List.of(), Optional.of(wait), Optional.empty(), -1, List.of(), new Vec3(0, 64, 0), Level.OVERWORLD, false);
+                List.of(), Optional.of(wait), Optional.empty(), -1, List.of(), new Vec3(0, 64, 0), Level.OVERWORLD, false, Optional.empty(), false, Optional.empty());
+    }
+
+    private static ParkedSessionsData.Parked errand(String errand) {
+        return new ParkedSessionsData.Parked(ResourceLocation.parse("world:quests"), Optional.empty(), Optional.empty(),
+                List.of(), Optional.of("s"), Optional.empty(), -1, List.of(), new Vec3(0, 64, 0), Level.OVERWORLD, false, Optional.of(errand), true, Optional.of("advanced"));
+    }
+
+    /** A quest whose walk were dropped for want of room could never go on. */
+    @Test
+    void walksOfQuestsDoNotCountAgainstTheCap() {
+        ParkedSessionsData data = new ParkedSessionsData();
+        for (int i = 0; i < 12; i++) data.push(PLAYER, errand("quest_" + i + "@1"));
+        for (int i = 0; i < 10; i++) data.push(PLAYER, parked("world:talk_" + i, "wait"));
+        assertEquals(20, data.view().get(PLAYER).size());
+        assertEquals(12, data.view().get(PLAYER).stream().filter(p -> p.errand().isPresent()).count());
+    }
+
+    @Test
+    void aWalkFromAnEarlierStepGivesWay() {
+        ParkedSessionsData data = new ParkedSessionsData();
+        data.push(PLAYER, errand("quest@1"));
+        data.push(PLAYER, errand("quest_b@1"));
+        data.push(PLAYER, errand("quest@2"));
+        assertEquals(List.of("quest_b@1", "quest@2"), data.view().get(PLAYER).stream().map(p -> p.errand().orElseThrow()).toList());
+        assertEquals(data.view(), ParkedSessionsData.load(data.save(new CompoundTag(), null), null).view(), "with the port it goes on from");
     }
 
     @Test
@@ -45,7 +70,8 @@ class ParkedSessionsStoreTest {
         assertEquals("world:quest_a", data.pop(PLAYER).graph().toString());
         assertNull(data.pop(PLAYER));
         data.push(PLAYER, parked("world:quest_a", "wait_1"));
-        assertTrue(data.clear(PLAYER));
+        assertEquals(1, data.clear(PLAYER).size());
+        assertTrue(data.clear(PLAYER).isEmpty());
         assertNull(data.peek(PLAYER));
     }
 

@@ -82,6 +82,26 @@ class ExampleFilesTest {
         assertTrue(preset.npc().dialog().isPresent(), "the preset should point at its dialog");
     }
 
+    @Test
+    void exampleQuestIsCompleteAndClean() throws IOException {
+        java.util.Map<net.minecraft.resources.ResourceLocation, DialogGraph> graphs = new java.util.LinkedHashMap<>();
+        for (String name : List.of("smith", "mayor")) {
+            Path file = examples().resolve("datapack/data/npcs_ld_example/npc_dialogs/" + name + ".json");
+            DialogGraph graph = DialogGraph.CODEC.parse(JsonOps.INSTANCE, json(file)).getOrThrow();
+            assertTrue(GraphValidator.validate(graph).isEmpty(), name + " has problems: " + GraphValidator.validate(graph));
+            graphs.put(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("npcs_ld_example", name), graph);
+            Path preset = examples().resolve("datapack/data/npcs_ld_example/npc_presets/" + name + ".json");
+            assertTrue(NpcPreset.CODEC.parse(JsonOps.INSTANCE, json(preset)).getOrThrow().npc().reputation().isPresent());
+            Path reputation = examples().resolve("datapack/data/npcs_ld_example/npc_reputations/" + name + ".json");
+            assertTrue(net.ledok.npcsld.reputation.Reputation.CODEC.parse(JsonOps.INSTANCE, json(reputation)).getOrThrow().ties().get(0).share() < 0);
+        }
+        var index = net.ledok.npcsld.quest.QuestIndex.build(graphs);
+        assertTrue(index.problems().isEmpty(), "the example quest has problems: " + index.problems());
+        var quest = index.quest("lost_iron");
+        assertTrue(quest.ending("smith") != null && quest.ending("mayor") != null, "both should take the iron");
+        assertTrue(quest.ending("mayor").rewards().items().size() == 1, "the journal reads the reward behind the ending");
+    }
+
     /**
      * The compat example uses types registered by the fabric module's compat classes, which are not on this
      * classpath — so it is checked as JSON and for the type ids it exists to demonstrate, not through the codec.

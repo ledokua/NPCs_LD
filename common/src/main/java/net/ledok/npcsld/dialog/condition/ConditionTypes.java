@@ -36,6 +36,14 @@ public final class ConditionTypes {
     public static final ConditionType<EntityKilledCondition> ENTITY_KILLED = register("entity_killed", new ConditionType<>(EntityKilledCondition.CODEC));
     public static final ConditionType<ItemUsedCondition> ITEM_USED = register("item_used", new ConditionType<>(ItemUsedCondition.CODEC));
     public static final ConditionType<DamageDealtCondition> DAMAGE_DEALT = register("damage_dealt", new ConditionType<>(DamageDealtCondition.CODEC));
+    public static final ConditionType<ReputationCondition> REPUTATION = register("reputation", new ConditionType<>(ReputationCondition.CODEC));
+    public static final ConditionType<QuestCondition> QUEST = register("quest", new ConditionType<>(QuestCondition.CODEC));
+    public static final ConditionType<NearCondition> NEAR = register("near", new ConditionType<>(NearCondition.CODEC));
+    // Counted by quests alone (QuestCounter): objectives, not questions.
+    public static final ConditionType<KillCondition> KILL = register("kill", new ConditionType<>(KillCondition.CODEC));
+    public static final ConditionType<HoldCondition> HOLD = register("hold", new ConditionType<>(HoldCondition.CODEC));
+    public static final ConditionType<StashCondition> STASH = register("stash", new ConditionType<>(StashCondition.CODEC));
+    public static final ConditionType<EventCondition> EVENT = register("event", new ConditionType<>(EventCondition.CODEC));
 
     private ConditionTypes() {}
 

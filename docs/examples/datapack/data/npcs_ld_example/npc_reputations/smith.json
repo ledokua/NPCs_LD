@@ -1,0 +1,11 @@
+{
+  "title": "The smith",
+  "description": "Everybody at the forge.",
+  "icon": "minecraft:anvil",
+  "ties": [
+    {
+      "reputation": "npcs_ld_example:mayor",
+      "share": -0.5
+    }
+  ]
+}

@@ -1,0 +1,191 @@
+{
+  "title": "Mayor",
+  "comment": "The second way out of the quest lost_iron. Nothing here starts it, so the mayor has nothing to say of it to a player who never spoke to the smith.",
+  "nodes": [
+    {
+      "id": "holds_grudge",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 0,
+        "y": 0
+      },
+      "condition": {
+        "type": "npcs_ld:reputation",
+        "below": "neutral"
+      }
+    },
+    {
+      "id": "grudge",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 240,
+        "y": -160
+      },
+      "text": "You and your smith. I have nothing to say to you."
+    },
+    {
+      "id": "is_ready",
+      "type": "npcs_ld:condition",
+      "pos": {
+        "x": 240,
+        "y": 60
+      },
+      "condition": {
+        "type": "npcs_ld:quest",
+        "quest": "lost_iron",
+        "state": "ready"
+      }
+    },
+    {
+      "id": "hello",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 520,
+        "y": 220
+      },
+      "text": "The town has its worries. Good day."
+    },
+    {
+      "id": "ask",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 520,
+        "y": 40
+      },
+      "text": "That iron was meant for the town gate, whatever the smith told you."
+    },
+    {
+      "id": "o_give",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 800,
+        "y": -20
+      },
+      "text": "Then the town shall have it."
+    },
+    {
+      "id": "o_keep",
+      "type": "npcs_ld:option",
+      "pos": {
+        "x": 800,
+        "y": 100
+      },
+      "text": "I gave the smith my word."
+    },
+    {
+      "id": "pity",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1080,
+        "y": 160
+      },
+      "text": "I will remember that."
+    },
+    {
+      "id": "quest_end",
+      "type": "npcs_ld:quest_end",
+      "pos": {
+        "x": 1080,
+        "y": -20
+      },
+      "quest": "lost_iron",
+      "outcome": "mayor",
+      "text": "The iron went to the town gate.",
+      "reputation": {
+        "npcs_ld_example:mayor": 150
+      }
+    },
+    {
+      "id": "reward",
+      "type": "npcs_ld:action",
+      "pos": {
+        "x": 1360,
+        "y": -40
+      },
+      "actions": [
+        {
+          "title": "emerald",
+          "action": {
+            "type": "npcs_ld:give_item",
+            "item": "minecraft:emerald",
+            "count": 16
+          }
+        },
+        {
+          "title": "experience",
+          "action": {
+            "type": "npcs_ld:xp",
+            "amount": 60
+          }
+        }
+      ]
+    },
+    {
+      "id": "thanks",
+      "type": "npcs_ld:dialog",
+      "pos": {
+        "x": 1640,
+        "y": -40
+      },
+      "text": "The town thanks you. The smith, I fear, will not."
+    }
+  ],
+  "edges": [
+    {
+      "from": "holds_grudge",
+      "to": "grudge",
+      "from_port": "true"
+    },
+    {
+      "from": "holds_grudge",
+      "to": "is_ready",
+      "from_port": "false"
+    },
+    {
+      "from": "is_ready",
+      "to": "ask",
+      "from_port": "true"
+    },
+    {
+      "from": "is_ready",
+      "to": "hello",
+      "from_port": "false"
+    },
+    {
+      "from": "ask",
+      "to": "o_give",
+      "from_port": "options"
+    },
+    {
+      "from": "ask",
+      "to": "o_keep",
+      "from_port": "options"
+    },
+    {
+      "from": "o_give",
+      "to": "quest_end"
+    },
+    {
+      "from": "o_keep",
+      "to": "pity"
+    },
+    {
+      "from": "quest_end",
+      "to": "reward"
+    },
+    {
+      "from": "quest_end",
+      "to": "pity",
+      "from_port": "not_ready"
+    },
+    {
+      "from": "reward",
+      "to": "thanks"
+    }
+  ],
+  "entries": [
+    {
+      "target": "holds_grudge"
+    }
+  ]
+}

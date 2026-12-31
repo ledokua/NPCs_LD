@@ -192,6 +192,12 @@ public final class NpcPanel extends Widget {
                     List<String> names = new ArrayList<>(net.ledok.npcsld.client.npc.NpcSkins.DEFAULT_NAMES);
                     names.sort(String::compareTo);
                     dropdown("which one", names, def.name(), n -> n, n -> apply(d -> d.withSkin(new SkinSource.Default(n))));
+                    label("or a texture of a mod / pack, my_pack:npc/baker (Enter applies)");
+                    TextField[] f = new TextField[1];
+                    field(def.name().indexOf(':') >= 0 ? def.name() : "", () -> {
+                        String own = f[0].text().trim();
+                        apply(d -> d.withSkin(own.isEmpty() ? SkinSource.Default.STEVE : new SkinSource.Default(own)));
+                    }, f);
                 }
                 case SkinSource.Player p -> {
                     label("player name (Enter applies)");
@@ -253,6 +259,21 @@ public final class NpcPanel extends Widget {
                 + " — edit it via the graph button in the toolbar.");
         note("Runs on the NPC itself in a loop: Dialog nodes appear as speech bubbles above it, Wait nodes pace it (20 ticks = 1s). Conditions read false, actions are skipped.");
         stack.gap(4);
+
+        // ---- reputation & who sees it
+        stack.item(TextNode.of("Quests and reputation").color(0xFFFFD98A).shadow(true).scale(0.9f));
+        QuestFields f = new QuestFields(stack, inner(), this::canvas, this::rebuildKeepingPlace);
+        String none = "(none: it has no regard to win or lose)";
+        List<String> reputations = new ArrayList<>(List.of(none));
+        reputations.addAll(QuestLibrary.reputations().keySet());
+        String own = data.reputation().map(ResourceLocation::toString).orElse(none);
+        if (!reputations.contains(own)) reputations.add(own);
+        f.choice("reputation (NPCs that share one form a group)", reputations, own, s -> s.equals(none) ? s : QuestLibrary.reputationTitle(s),
+                s -> applyInPlace(d -> d.withReputation(s.equals(none) ? Optional.empty() : Optional.ofNullable(ResourceLocation.tryParse(s)))));
+        f.button("Quests, reputation, settings…", () -> QuestStudioScreen.open(net.minecraft.client.Minecraft.getInstance().screen, "reputation"));
+        f.label("there only for players for whom (creative operators always see it)");
+        f.conditions("visible when", () -> data.visibleWhen(), (v, key) -> applyInPlace(d -> d.withVisibleWhen(v)));
+        stack.gap(4);
         note("Planned: attributes (health, scale, speed) and custom model import (locks the pose editor, custom textures).");
         stack.layout();
         scroll.scrollTo(0);
@@ -267,13 +288,31 @@ public final class NpcPanel extends Widget {
         if (next.type() != data.skin().type()) apply(d -> d.withSkin(next));
     }
 
+    private void rebuildKeepingPlace() {
+        float y = scroll.scrollY();
+        rebuildContent();
+        scroll.scrollTo(y);
+    }
+
+    /** Apply without rebuilding, for forms that do so by themselves. */
+    private void applyInPlace(UnaryOperator<NpcData> change) {
+        if (npc == null) return;
+        data = change.apply(data);
+        send();
+        if (onChanged != null) onChanged.run();
+    }
+
     private void apply(UnaryOperator<NpcData> change) {
         if (npc == null) return;
         data = change.apply(data);
-        String json = NpcData.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, data).result()
-                .map(DialogManager.GSON::toJson).orElse(null);
-        if (json != null) DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.UpdateNpc(npc.getId(), json));
+        send();
         rebuildContent();
         if (onChanged != null) onChanged.run();
+    }
+
+    private void send() {
+        String json = NpcData.CODEC.encodeStart(net.ledok.npcsld.dialog.DialogManager.ops(), data).result()
+                .map(DialogManager.GSON::toJson).orElse(null);
+        if (json != null) DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.UpdateNpc(npc.getId(), json));
     }
 }

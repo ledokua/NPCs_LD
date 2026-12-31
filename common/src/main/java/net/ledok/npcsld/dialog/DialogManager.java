@@ -53,6 +53,8 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
     /** The datapack graphs' own problems: every rebuild lays the local files' results over a copy of these. */
     private Map<ResourceLocation, List<GraphValidator.Problem>> datapackProblems = new LinkedHashMap<>();
     private Map<ResourceLocation, List<GraphValidator.Problem>> problems = new LinkedHashMap<>();
+    /** Dialogs with parts that could not be read: what is loaded of them is not all there is in the file. */
+    private final java.util.Set<ResourceLocation> damaged = new java.util.HashSet<>();
     private @Nullable Path configDialogsDir;
     private @Nullable Path worldDialogsDir;
 
@@ -118,6 +120,7 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
         });
         problems = all;
         problems.forEach(DialogManager::log);
+        net.ledok.npcsld.quest.QuestIndex.get().problems().forEach(p -> NpcsLd.LOGGER.warn("Quest {}", p));
         NpcsLd.LOGGER.info("Checked {} dialog graph(s) with item tags loaded, {} with problems", graphs.size(), problems.size());
     }
 
@@ -138,6 +141,8 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
         local += scanFolder(configDialogsDir, CONFIG_NAMESPACE, all, checkTags);
         local += scanFolder(worldDialogsDir, WORLD_NAMESPACE, all, checkTags);
         graphs = Collections.unmodifiableMap(all);
+        net.ledok.npcsld.quest.QuestIndex.rebuild(graphs);
+        if (checkTags) net.ledok.npcsld.quest.QuestIndex.get().problems().forEach(p -> NpcsLd.LOGGER.warn("Quest {}", p));
         if (checkTags) {
             NpcsLd.LOGGER.info("Loaded {} dialog graph(s) ({} from datapacks, {} local), {} with problems",
                     graphs.size(), datapackGraphs.size(), local, problems.size());
@@ -164,8 +169,11 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
     /** Parse one file; results checked without tags are not logged, since onTagsLoaded checks them again. */
     private boolean parseInto(Map<ResourceLocation, DialogGraph> into, Map<ResourceLocation, List<GraphValidator.Problem>> problemsInto,
                               ResourceLocation id, JsonElement json, boolean checkTags) {
-        Optional<DialogGraph> graph = DialogGraph.CODEC.parse(ops(), json).resultOrPartial(err ->
-                NpcsLd.LOGGER.error("Failed to parse dialog {}: {}", id, err));
+        damaged.remove(id);
+        Optional<DialogGraph> graph = DialogGraph.CODEC.parse(ops(), json).resultOrPartial(err -> {
+            NpcsLd.LOGGER.error("Failed to parse dialog {}: {}", id, err);
+            damaged.add(id);
+        });
         if (graph.isEmpty()) return false;
         keepProblems(problemsInto, id, GraphValidator.validate(graph.get(), 4, checkTags), checkTags);
         into.put(id, graph.get());
@@ -195,10 +203,21 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
             default -> null;
         };
         if (dir == null) throw new IOException("No local folder for namespace '" + id.getNamespace() + "' (use world: or config:)");
-        Path file = dir.resolve(id.getPath() + ".json");
+        Path file = net.ledok.npcsld.util.LocalFiles.file(dir, id.getPath());
         Files.createDirectories(file.getParent());
         Files.writeString(file, toJson(graph), StandardCharsets.UTF_8);
         reloadLocal();
+    }
+
+    /** Whether the file holds more than could be read, so that writing back what was read would lose it. */
+    public boolean isDamaged(ResourceLocation id) { return damaged.contains(id); }
+
+    /** What a dialog is like now, to tell later whether it is still the same; 0 for one that doesn't exist. */
+    public int version(ResourceLocation id) {
+        DialogGraph graph = graphs.get(id);
+        if (graph == null) return 0;
+        int hash = DialogGraph.CODEC.encodeStart(ops(), graph).getOrThrow().hashCode();
+        return hash == 0 ? 1 : hash;
     }
 
     public @Nullable DialogGraph graph(ResourceLocation id) { return graphs.get(id); }

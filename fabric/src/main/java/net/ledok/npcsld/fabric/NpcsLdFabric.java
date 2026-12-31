@@ -12,6 +12,8 @@ import net.ledok.npcsld.dialog.runtime.DialogSessions;
 import net.ledok.npcsld.dialog.runtime.EditorServer;
 import net.ledok.npcsld.network.DialogPayloads;
 import net.ledok.npcsld.network.EditorPayloads;
+import net.ledok.npcsld.network.QuestEditorPayloads;
+import net.ledok.npcsld.quest.QuestHooks;
 import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.ledok.npcsld.NpcsLd;
@@ -46,6 +48,8 @@ public final class NpcsLdFabric implements ModInitializer {
         FabricReload.register(PackType.SERVER_DATA, NpcsLd.id("dialogs"), DialogManager.get());
         FabricReload.register(PackType.SERVER_DATA, NpcsLd.id("npc_lang"), net.ledok.npcsld.dialog.ServerLang.get());
         FabricReload.register(PackType.SERVER_DATA, NpcsLd.id("npc_presets"), net.ledok.npcsld.npc.NpcPresetManager.get());
+        FabricReload.register(PackType.SERVER_DATA, NpcsLd.id("npc_reputations"), net.ledok.npcsld.reputation.ReputationManager.get());
+        FabricReload.register(PackType.SERVER_DATA, NpcsLd.id("quest_templates"), net.ledok.npcsld.quest.QuestTemplates.get());
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 NpcsLdCommands.register(dispatcher, registryAccess));
@@ -96,6 +100,19 @@ public final class NpcsLdFabric implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(DialogPayloads.WatchSatisfied.TYPE,
                 (payload, context) -> DialogSessions.handleWatchSatisfied(context.player(), payload));
 
+        PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.JournalPayloads.Entries.TYPE,
+                net.ledok.npcsld.network.JournalPayloads.Entries.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.JournalPayloads.Open.TYPE,
+                net.ledok.npcsld.network.JournalPayloads.Open.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.JournalPayloads.Notice.TYPE,
+                net.ledok.npcsld.network.JournalPayloads.Notice.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(net.ledok.npcsld.network.ReputationPayloads.Standings.TYPE,
+                net.ledok.npcsld.network.ReputationPayloads.Standings.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(QuestEditorPayloads.Answer.TYPE, QuestEditorPayloads.Answer.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(QuestEditorPayloads.Ask.TYPE, QuestEditorPayloads.Ask.STREAM_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(QuestEditorPayloads.Ask.TYPE,
+                (payload, context) -> net.ledok.npcsld.dialog.runtime.QuestEditorServer.ask(context.player(), payload));
+
         // Local dialog folders + flags directory follow the server lifecycle.
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             PlayerFlagsData.ensureDataDir(server);
@@ -103,10 +120,12 @@ public final class NpcsLdFabric implements ModInitializer {
             net.ledok.npcsld.dialog.ServerLang.get().setLocalDir(
                     FabricLoader.getInstance().getConfigDir().resolve("npcs_ld").resolve("lang"));
             DialogManager.registries(server.registryAccess());
+            QuestHooks.onServerStarting(server, FabricLoader.getInstance().getConfigDir());
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             DialogManager.get().reloadLocal();
             net.ledok.npcsld.dialog.ServerLang.get().reloadLocal();
+            QuestHooks.onServerStarted(server);
         });
         // Item tags are bound after the datapack reload listeners ran; dialogs using {item:#tag} are checked then.
         net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> {
@@ -121,7 +140,11 @@ public final class NpcsLdFabric implements ModInitializer {
         });
         // Common-level compat clears its in-memory counters through this (Fabric-only compat registers
         // its own SERVER_STOPPED handlers directly).
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> net.ledok.npcsld.api.ServerEvents.fireServerStopped());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            net.ledok.npcsld.api.ServerEvents.fireServerStopped();
+            QuestHooks.onServerStopped();
+        });
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register(net.ledok.npcsld.quest.QuestEngine::onDeath);
         // Feeds the wait_for-only "dealt damage" condition, with the damage actually taken (after armor).
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DAMAGE.register(
                 (entity, source, baseDamage, damageTaken, blocked) -> {
@@ -129,9 +152,16 @@ public final class NpcsLdFabric implements ModInitializer {
                         net.ledok.npcsld.dialog.runtime.DamageTally.record(attacker, entity, damageTaken);
                     }
                 });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> DialogSessions.onDisconnect(handler.getPlayer()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            DialogSessions.onDisconnect(handler.getPlayer());
+            QuestHooks.onDisconnect(handler.getPlayer());
+        });
         // Picks a conversation parked at the last disconnect (or server stop) back up.
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> DialogSessions.onJoin(handler.getPlayer()));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            DialogSessions.onJoin(handler.getPlayer());
+            QuestHooks.onJoin(handler.getPlayer());
+        });
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(DialogSessions::tick);
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(net.ledok.npcsld.quest.QuestEngine::tick);
     }
 }

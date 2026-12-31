@@ -106,6 +106,69 @@ Runtime behavior is currently limited for third-party nodes: unknown types pass 
 their `next` port — most custom logic fits better as a condition or action. If you need real node
 semantics (multiple outputs, timing), open an issue; a runtime hook is planned.
 
+## Quests in the journal
+
+An addon that keeps quests of its own can show them in NPCs_LD's journal, in the quest list on the screen and as marks
+over NPCs. The quests stay yours — progress, rewards and saving are your business; NPCs_LD only shows what you last said.
+From the server thread, on join and after every change, hand over the whole list:
+
+```java
+private static final ResourceLocation SOURCE = ResourceLocation.parse("myaddon:quests");
+
+JournalEntry.Place baker = new JournalEntry.Place(Optional.of(globalPos), Optional.of(npc.getUUID()));
+QuestJournal.set(player, SOURCE, List.of(
+        JournalEntry.of(ResourceLocation.parse("myaddon:bread"),
+                        new JournalEntry.Category("bakery", Component.literal("Bakery"), new ItemStack(Items.BREAD)),
+                        Component.literal("Bread for the Fair"), JournalEntry.Status.ACTIVE)
+                .description(Component.translatable("myaddon.bread.story"))
+                .giver(Component.literal("Bram"), baker)
+                .objective(Component.literal("Bake bread"), 3, 8)
+                .reward(new ItemStack(Items.EMERALD, 4))
+                .note(Component.literal("Opens the bakery's cellar"))
+                .branch(Component.literal("Bram"))
+                .after(List.of(ResourceLocation.parse("myaddon:flour")))
+                .build()));
+```
+
+Only the quests that differ from the last call are sent, so calling too often costs just the comparison. An empty list
+takes your quests out of the journal, and sources never touch each other's. The entry's `Status` decides the rest: `READY`
+and `ACTIVE` quests stand in the list on the screen, `AVAILABLE` and `LOCKED` ones only in the journal, `COMPLETED` ones in
+its second tab. The marks go over the NPC of `giverAt`, and for a `READY` quest over the NPC of `target` when it has one. A
+`Place` may hold a position, an NPC or both: the client follows the NPC while it is near, falls back to the position, and
+shows no distance when it only knows the NPC. On the client, `QuestJournalScreen.open(questId)` opens the journal at a quest,
+and `ClientJournal.has(source)` tells whether your quests are in it.
+
+The journal gets a **map** once any quest says what it comes `after`. `branch` is the part of the map it
+stands in, usually named for whoever gives it; a quest without one goes with those before it. `mapOnly()` puts
+an entry on the map and nowhere else, for quests that are still ahead. Leave all three out and nothing
+changes. `FAILED` entries stand in the second tab with their `description` as the reason. New statuses may
+follow, so give a `switch` over `Status` a `default`.
+
+## Quests made in dialogs
+
+Quests that authors put together from quest nodes are open to other mods through
+`net.ledok.npcsld.api.Quests`, on the server thread: whether one is available, active, completed (and with
+which `outcome`) or failed, which `step` it is in, and `take` and
+`fail`. A quest that doesn't exist is simply none of these.
+
+Your mod's own doings become quest objectives without a condition of your own: agree on a name with the
+author, who gives an objective the condition `npcs_ld:event` with it, and say when it happens:
+
+```java
+Quests.event(player, "bridge_repaired", 1);
+```
+
+A condition that counts for itself can implement `QuestCounter`. It then works as an objective and hears of
+the player's kills, deaths and time, and of the events above, through its `killed`, `died`, `tick` and `event`
+methods.
+
+`Quests.reputation(player, id)` reads a player's reputation and `Quests.addReputation(player, id, amount)`
+changes it the way a dialog does, friends and rivals included. `QuestEvents.LISTENERS` and
+`ReputationEvents.CHANGED` tell of every change, whoever made it: a dialog, a command, the clock or another
+mod. They come in the order things happen (`TAKEN` before the first `STEP`), and `FORGOTTEN` says that an operator
+took a quest out of the player's past. A condition from your mod in an NPC's `visible_when` outlives your mod: while it is
+missing the condition is kept unread, and works again when it is back.
+
 ## Stability
 
 Pre-1.0: signatures may still shift between minor versions; the shapes above (codec + registry + form) are

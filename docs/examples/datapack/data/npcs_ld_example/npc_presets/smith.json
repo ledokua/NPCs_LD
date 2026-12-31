@@ -1,0 +1,15 @@
+{
+  "comment": "Spawn with: /npcs_ld npc spawn preset npcs_ld_example:smith",
+  "npc": {
+    "name": "{#ffaa00}Smith{/}",
+    "name_visible": true,
+    "skin": {
+      "type": "default",
+      "name": "sunny"
+    },
+    "dialog": "npcs_ld_example:smith",
+    "reputation": "npcs_ld_example:smith",
+    "style": "npcs_ld:parchment",
+    "invulnerable": true
+  }
+}
