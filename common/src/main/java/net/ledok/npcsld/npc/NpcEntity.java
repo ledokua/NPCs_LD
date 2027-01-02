@@ -77,6 +77,7 @@ public class NpcEntity extends PathfinderMob {
     }
 
     public void setData(NpcData data) {
+        unreadable = null;
         entityData.set(DATA, encode(data), true);
         sight.clear();
         placeKnown = false;
@@ -112,21 +113,35 @@ public class NpcEntity extends PathfinderMob {
     }
 
     private NpcData decode(CompoundTag tag) {
-        return NpcData.CODEC.parse(registryAccess().createSerializationContext(NbtOps.INSTANCE), tag)
-                .resultOrPartial(err -> NpcsLd.LOGGER.warn("Bad NPC data: {}", err))
-                .orElse(NpcData.DEFAULT);
+        return read(tag).resultOrPartial().orElse(NpcData.DEFAULT);
+    }
+
+    private DataResult<NpcData> read(CompoundTag tag) {
+        DataResult<NpcData> data = NpcData.CODEC.parse(registryAccess().createSerializationContext(NbtOps.INSTANCE), tag);
+        data.error().ifPresent(err -> NpcsLd.LOGGER.warn("Bad NPC data of {}: {}", getUUID(), err.message()));
+        return data;
     }
 
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
-        tag.put(TAG_NPC, encode(data()));
+        tag.put(TAG_NPC, unreadable != null ? unreadable : encode(data()));
     }
+
+    /**
+     * What the world has saved of this NPC and could not be read, or not all of it, because a mod it names is gone for
+     * example. It is written back as it was, until somebody changes the NPC.
+     */
+    private @org.jetbrains.annotations.Nullable CompoundTag unreadable;
 
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        if (tag.contains(TAG_NPC)) setData(decode(tag.getCompound(TAG_NPC)));
+        if (!tag.contains(TAG_NPC)) return;
+        CompoundTag saved = tag.getCompound(TAG_NPC);
+        DataResult<NpcData> data = read(saved);
+        setData(data.resultOrPartial().orElse(NpcData.DEFAULT));
+        if (data.isError() && !saved.isEmpty()) unreadable = saved.copy();
     }
 
     // ---------------------------------------------------------------- behaviour
@@ -137,13 +152,21 @@ public class NpcEntity extends PathfinderMob {
         goalSelector.addGoal(2, new RandomLookAroundGoal(this));
     }
 
+    /** Vanilla uses a name tag up before {@link #mobInteract} is asked, and the name it gives doesn't stay: it is a click like any other. */
+    @Override
+    public InteractionResult interactAt(Player player, net.minecraft.world.phys.Vec3 at, InteractionHand hand) {
+        if (player.getItemInHand(hand).is(net.minecraft.world.item.Items.NAME_TAG)) return mobInteract(player, hand);
+        return super.interactAt(player, at, hand);
+    }
+
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
         if (level().isClientSide) return InteractionResult.SUCCESS;
-        if (!(player instanceof ServerPlayer sp) || !visibleTo(sp)) return InteractionResult.PASS;
+        if (!(player instanceof ServerPlayer sp) || !visibleTo(sp) || !net.ledok.npcsld.util.RealPlayers.is(sp)) return InteractionResult.PASS;
 
-        if (player.isShiftKeyDown() && player.hasPermissions(2)) {
+        // The wand is asked only after the entity, which takes every click: so it is looked for here.
+        if ((player.isShiftKeyDown() || player.getItemInHand(hand).getItem() instanceof NpcWandItem) && player.hasPermissions(2)) {
             openEditor(sp); // the dialog editor is the main screen; the NPC editor is in its ≡ menu
             return InteractionResult.CONSUME;
         }
@@ -165,13 +188,18 @@ public class NpcEntity extends PathfinderMob {
         }
         ResourceLocation dialog = data().dialog().orElse(PLACEHOLDER_DIALOG);
         if (DialogManager.get().graph(dialog) == null) {
-            sp.sendSystemMessage(Component.literal("[NPCs_LD] " + getName().getString() + " references missing dialog " + dialog)
-                    .withStyle(ChatFormatting.RED));
+            String problem = getName().getString() + " references missing dialog " + dialog;
+            if (!dialog.equals(missingLogged)) NpcsLd.LOGGER.warn("NPC {} at {}", problem, blockPosition().toShortString());
+            missingLogged = dialog;
+            if (sp.hasPermissions(2)) sp.sendSystemMessage(Component.literal("[NPCs_LD] " + problem).withStyle(ChatFormatting.RED));
+            else sp.sendSystemMessage(Component.translatable("npcs_ld.npc.silent", getName()).withStyle(ChatFormatting.GRAY));
             return InteractionResult.CONSUME;
         }
         DialogSessions.open(sp, this, dialog);
         return InteractionResult.CONSUME;
     }
+
+    private @org.jetbrains.annotations.Nullable ResourceLocation missingLogged;
 
     /** Open the graph editor on this NPC's dialog (falls back to the placeholder dialog). */
     public void openEditor(ServerPlayer player) {
@@ -208,6 +236,11 @@ public class NpcEntity extends PathfinderMob {
 
     @Override
     public void tick() {
+        if (!level().isClientSide) {
+            // It stands where it was put. A fishing rod and a blast move it without asking isPushable; a fall is its own.
+            var motion = getDeltaMovement();
+            setDeltaMovement(0, isNoGravity() ? 0 : Math.min(motion.y, 0), 0);
+        }
         super.tick();
         if (level().isClientSide) return;
         tickAmbient();
@@ -276,15 +309,17 @@ public class NpcEntity extends PathfinderMob {
      * conversation dialog, but only when that one has a passive entry to start from.
      */
     private @org.jetbrains.annotations.Nullable ResourceLocation ambientResolvedFor;
+    private @org.jetbrains.annotations.Nullable net.ledok.npcsld.dialog.DialogGraph ambientResolvedIn;
     private @org.jetbrains.annotations.Nullable ResourceLocation ambientResolved;
 
     private @org.jetbrains.annotations.Nullable ResourceLocation idleDialogId() {
         ResourceLocation main = data().dialog().orElse(null);
         if (main == null) return null;
         // Scanning for a passive entry every tick would be wasteful; the answer only changes with the dialog.
-        if (!main.equals(ambientResolvedFor)) {
+        net.ledok.npcsld.dialog.DialogGraph g = DialogManager.get().graph(main);
+        if (!main.equals(ambientResolvedFor) || g != ambientResolvedIn) { // an edited dialog is another graph
             ambientResolvedFor = main;
-            net.ledok.npcsld.dialog.DialogGraph g = DialogManager.get().graph(main);
+            ambientResolvedIn = g;
             ambientResolved = g != null && passiveStart(g) != null ? main : null;
         }
         return ambientResolved;
@@ -338,7 +373,14 @@ public class NpcEntity extends PathfinderMob {
         for (ServerPlayer player : ambientAudience) {
             if (player.isRemoved() || player.level() != level()) continue;
             Walker w = ambientWalkers.get(player.getUUID());
-            if (w != null) stepWalker(g, player, w);
+            if (w == null) continue;
+            try {
+                stepWalker(g, player, w);
+            } catch (RuntimeException | LinkageError e) { // a condition that fails: this one rests, everything else goes on
+                NpcsLd.LOGGER.error("The idle dialog {} of NPC {} failed at node '{}' for {}", id, getName().getString(), w.node, player.getGameProfile().getName(), e);
+                w.node = null;
+                w.delay = 1200;
+            }
         }
     }
 
@@ -497,6 +539,7 @@ public class NpcEntity extends PathfinderMob {
 
     @Override public boolean removeWhenFarAway(double distance) { return false; }
     @Override public boolean isPushable() { return false; }
+    @Override public boolean isPushedByFluid() { return false; }
     @Override protected void doPush(net.minecraft.world.entity.Entity entity) {}
     @Override public boolean canBeLeashed() { return false; }
     @Override protected boolean shouldDespawnInPeaceful() { return false; }

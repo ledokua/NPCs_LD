@@ -145,14 +145,15 @@ final class FormFields {
                     stack.item(row);
                 }
                 case JSON -> {
-                    label(stack, f.label());
+                    TextNode name = label(stack, f.label());
+                    Consumer<String> put = s -> { apply.accept(s); name.color(Forms.readable(f, get.get(), s) ? LABEL : WRONG); };
                     Stack row = Stack.horizontal().spacing(2);
-                    TextField t = new TextField(inner - 18, f.get().apply(value), apply);
+                    TextField t = new TextField(inner - 18, f.get().apply(value), put);
                     t.size(inner - 18, 16);
                     row.item(t);
                     Button edit = Button.of(16, "✎", null);
                     edit.onClick(() -> JsonTextEditor.open(canvas, f.label(), t.text(),
-                            s -> { t.text(s); apply.accept(s); }));
+                            s -> { t.text(s); put.accept(s); }));
                     edit.size(16, 16);
                     row.item(edit);
                     stack.item(row);

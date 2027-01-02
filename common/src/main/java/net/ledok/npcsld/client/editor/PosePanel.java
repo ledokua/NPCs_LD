@@ -1,8 +1,6 @@
 package net.ledok.npcsld.client.editor;
 
-import net.ledok.npcsld.dialog.DialogManager;
-import net.ledok.npcsld.network.DialogNetwork;
-import net.ledok.npcsld.network.EditorPayloads;
+import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.npc.NpcData;
 import net.ledok.npcsld.npc.NpcEntity;
 import net.ledok.npcsld.npc.NpcPose;
@@ -63,6 +61,7 @@ public final class PosePanel extends Widget {
             new Preset("Look down", NpcPose.Kind.CUSTOM, Map.of(NpcPose.Part.HEAD, new Vector3f(35, 0, 0))));
 
     private @Nullable NpcEntity npc;
+    private @Nullable NpcEdit edit;
     private NpcData data = NpcData.DEFAULT;
     private Tab tab = Tab.BASIC;
     /** Rows ("PART:ROW") currently showing exact-value text fields instead of sliders. */
@@ -80,6 +79,7 @@ public final class PosePanel extends Widget {
 
     public void show(NpcEntity npc) {
         this.npc = npc;
+        this.edit = new NpcEdit(npc);
         this.data = npc.data();
         refresh();
     }
@@ -179,12 +179,16 @@ public final class PosePanel extends Widget {
         // Personal library: config/npcs_ld/poses/*.json on this client.
         y += 6;
         add(TextNode.of("my poses").at(x, y).color(0xFFB0B0B0).scale(0.8f).pickable(false));
+        TextNode libraryStatus = TextNode.of("").at(x + 42, y).scale(0.8f).maxWidth((int) (2 * bw - 38)).ellipsis(true);
+        libraryStatus.pickable(false);
+        add(libraryStatus);
         y += 11;
         List<String> saved = PoseLibrary.list();
         for (String name : saved) {
             // Left click applies; right click offers delete.
             Button b = new Button(bw, 16, Component.literal(name),
-                    () -> PoseLibrary.load(name).ifPresent(p -> apply(d -> d.withPose(p)))) {
+                    () -> PoseLibrary.load(name).ifPresentOrElse(p -> apply(d -> d.withPose(p)),
+                            () -> libraryStatus.text("§c" + name + " can't be read (see the log)"))) {
                 @Override
                 public boolean onMouseDown(float mx, float my, int button) {
                     if (button == 1) {
@@ -211,24 +215,38 @@ public final class PosePanel extends Widget {
 
         setPreviewBox(10 + 2 * (bw + 4) + 6, topY, width - 10 - (10 + 2 * (bw + 4) + 6), height - topY - 12);
         add(TextNode.of("§8Pick a starting pose, then fine-tune it on the Basic / Advanced / Custom tabs. Saved poses live in config/npcs_ld/poses.")
-                .at(10, y).scale(0.75f).maxWidth((int) ((2 * (bw + 4)) / 0.75f)).pickable(false));
+                .at(10, y).scale(0.75f).maxWidth((int) (2 * (bw + 4))).pickable(false));
     }
 
     private void savePosePopup() {
         var c = canvas();
         if (c == null) return;
-        float w = 240, h = 74;
+        float w = 240, h = 96;
         var popup = new net.ledok.vectorlib.client.canvas.CanvasGroup();
         popup.at((c.width() - w) / 2, (c.height() - h) / 2);
         popup.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(Stroke.of(0xFF55606E, 1)));
         popup.add(TextNode.of("Save pose as").at(8, 8));
+        TextNode wrong = popup.add(TextNode.of("").at(8, 43).color(0xFFFF8080).scale(0.75f).maxWidth((int) (w - 16)));
+        String[] asked = { null };
         TextField field = new TextField(w - 16, "", null);
         field.size(w - 16, 16);
         popup.add(field).at(8, 22);
         Runnable confirm = () -> {
             String name = field.text().trim();
             if (name.isEmpty()) return;
-            try { PoseLibrary.save(name, data.pose()); } catch (Exception ignored) {}
+            String file = PoseLibrary.fileName(name);
+            if (PoseLibrary.list().contains(file) && !file.equals(asked[0])) {
+                asked[0] = file;
+                wrong.text("There is one called " + file + ". Save once more to replace it.");
+                return;
+            }
+            try {
+                PoseLibrary.save(name, data.pose());
+            } catch (Exception e) {
+                NpcsLd.LOGGER.error("Failed to save pose {}", name, e);
+                wrong.text("not saved: " + GraphEditorScreen.reason(e));
+                return;
+            }
             c.closePopups();
             refresh();
         };
@@ -253,7 +271,7 @@ public final class PosePanel extends Widget {
         add(TextNode.of("§8rows: rotation° " + (rows > 1 ? "· offset " : "") + (rows > 2 ? "· scale " : "")
                         + "— sliders: drag · scroll · ←/→ · ✎ exact values — preview: drag rotates, scroll zooms")
                 .at(width / 2, height - 11).align(TextNode.Align.CENTER).scale(0.75f)
-                .maxWidth((int) ((width - 20) / 0.75f)).pickable(false));
+                .maxWidth((int) (width - 20)).pickable(false));
     }
 
     private void setPreviewBox(float x, float y, float w, float h) {
@@ -330,7 +348,7 @@ public final class PosePanel extends Widget {
     private void commitTextRow(NpcPose.Part part, Row row, TextField[] fs, String key) {
         try {
             Vector3f v = new Vector3f(parse(fs[0]), parse(fs[1]), parse(fs[2]));
-            materialize();
+            startFromNow();
             data = data.withPose(set(data.pose(), part, row, v));
         } catch (NumberFormatException ignored) {}
         textRows.remove(key);
@@ -356,8 +374,9 @@ public final class PosePanel extends Widget {
         };
     }
 
-    /** Switch to CUSTOM, seeding rotations from the current kind so edits build on what is visible. */
-    private void materialize() {
+    /** Take the NPC as it is now, as CUSTOM, seeding rotations from its kind so edits build on what is visible. */
+    private void startFromNow() {
+        if (edit != null) data = edit.now();
         NpcPose p = data.pose();
         if (p.kind() == NpcPose.Kind.CUSTOM) return;
         Map<NpcPose.Part, Vector3f> rot = new LinkedHashMap<>();
@@ -374,7 +393,7 @@ public final class PosePanel extends Widget {
     }
 
     private void setAxisLive(NpcPose.Part part, Row row, int axis, float value) {
-        materialize();
+        startFromNow();
         Vector3f v = new Vector3f(displayed(part, row));
         switch (axis) { case 0 -> v.x = value; case 1 -> v.y = value; case 2 -> v.z = value; }
         data = data.withPose(set(data.pose(), part, row, v));
@@ -397,15 +416,13 @@ public final class PosePanel extends Widget {
     }
 
     private void apply(UnaryOperator<NpcData> change) {
+        if (edit != null) data = edit.now();
         data = change.apply(data);
         send();
         refresh();
     }
 
     private void send() {
-        if (npc == null) return;
-        String json = NpcData.CODEC.encodeStart(net.ledok.npcsld.dialog.DialogManager.ops(), data).result()
-                .map(DialogManager.GSON::toJson).orElse(null);
-        if (json != null) DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.UpdateNpc(npc.getId(), json));
+        if (edit != null) edit.send(data);
     }
 }

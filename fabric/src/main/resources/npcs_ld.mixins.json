@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "net.ledok.npcsld.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": [],
+  "mixins": ["PlayerListMixin"],
   "client": [],
   "injectors": { "defaultRequire": 1 }
 }

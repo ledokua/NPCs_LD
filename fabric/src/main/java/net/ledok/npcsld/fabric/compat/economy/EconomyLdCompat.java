@@ -17,6 +17,7 @@ import net.ledok.npcsld.dialog.action.ActionTypes;
 import net.ledok.npcsld.dialog.condition.Condition;
 import net.ledok.npcsld.dialog.condition.ConditionType;
 import net.ledok.npcsld.dialog.condition.ConditionTypes;
+import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.dialog.condition.ItemCondition;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -28,6 +29,7 @@ import net.minecraft.world.item.Item;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -47,9 +49,54 @@ public final class EconomyLdCompat implements NpcsLdAddon {
     static final Map<UUID, Map<String, Long>> BOUGHT = new ConcurrentHashMap<>();
     static final String ANY = "*";
 
+    /** What dialogs are taking from a player just now, and {@link #BALANCE} doesn't know of yet: it is as good as spent. */
+    static final Map<UUID, Long> BEING_TAKEN = new ConcurrentHashMap<>();
+    /** When a condition last had a player's balance asked for, in nanoseconds. Server thread only. */
+    private static final Map<UUID, Long> ASKED = new java.util.HashMap<>();
+    private static final long ASK_EVERY = 1_000_000_000L;
+
     static void refreshBalance(ServerPlayer player) {
-        EconomyManager.getInstance().getBalance(player.getUUID(), player.getName().getString())
-                .whenComplete((bal, err) -> { if (err == null && bal != null) BALANCE.put(player.getUUID(), bal); });
+        balance(player).whenComplete((bal, err) -> { if (err == null && bal != null) BALANCE.put(player.getUUID(), bal); });
+    }
+
+    private static CompletableFuture<Long> balance(ServerPlayer player) {
+        EconomyManager economy = EconomyManager.getInstance();
+        try {
+            return economy.peekBalance(player.getUUID()); // getBalance writes to the database as well
+        } catch (NoSuchMethodError e) { // an Economy_LD from before there was this
+            return economy.getBalance(player.getUUID(), player.getName().getString());
+        } catch (RuntimeException e) { // its database is closed: the server is stopping
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    /** What the player can spend as far as is known now; null before the first answer of the database. */
+    private static Long spendable(ServerPlayer player) {
+        long now = System.nanoTime();
+        Long asked = ASKED.get(player.getUUID());
+        if (asked == null || now - asked >= ASK_EVERY) {
+            ASKED.put(player.getUUID(), now);
+            refreshBalance(player);
+        }
+        Long taken = BEING_TAKEN.get(player.getUUID()); // before the balance: together they may say too little, never too much
+        Long b = BALANCE.get(player.getUUID());
+        return b == null || taken == null ? b : Long.valueOf(b - taken);
+    }
+
+    /** Takes it in the database; until that has happened the balance conditions count it as gone already. */
+    private static void take(ServerPlayer player, long amount) {
+        UUID uuid = player.getUUID();
+        String name = player.getName().getString();
+        BEING_TAKEN.merge(uuid, amount, Long::sum);
+        EconomyManager.getInstance().take(uuid, name, amount).whenComplete((paid, failed) -> {
+            if (failed != null) NpcsLd.LOGGER.error("A dialog could not take {} from {}", amount, name, failed);
+            else if (!paid) NpcsLd.LOGGER.warn("A dialog was to take {} from {}, who doesn't have that much; ask for the balance right before it", amount, name);
+            balance(player).whenComplete((now, unknown) -> {
+                if (unknown == null && now != null) BALANCE.put(uuid, now);
+                else if (failed == null && paid) BALANCE.computeIfPresent(uuid, (u, b) -> b - amount);
+                BEING_TAKEN.computeIfPresent(uuid, (u, sum) -> sum <= amount ? null : Long.valueOf(sum - amount));
+            });
+        });
     }
 
     // ---------------------------------------------------------------- conditions
@@ -65,8 +112,7 @@ public final class EconomyLdCompat implements NpcsLdAddon {
         ).apply(i, BalanceCondition::new));
         @Override public ConditionType<?> type() { return BALANCE_COND; }
         @Override public boolean test(DialogContext ctx) {
-            refreshBalance(ctx.player());
-            Long b = BALANCE.get(ctx.player().getUUID());
+            Long b = spendable(ctx.player());
             return b != null && b >= min && b <= max;
         }
     }
@@ -119,8 +165,8 @@ public final class EconomyLdCompat implements NpcsLdAddon {
     }
 
     /**
-     * Changes the player's balance. Asynchronous and fire-and-forget; a take with insufficient funds
-     * does nothing, so gate the paid branch behind a balance condition instead of relying on the take.
+     * Changes the player's balance. Asynchronous: the dialog doesn't wait for it, and a take with insufficient funds
+     * does nothing, so gate the paid branch behind a balance condition, which knows of what is being taken.
      */
     public record BalanceAction(Op op, long amount) implements Action {
         public static final MapCodec<BalanceAction> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -136,12 +182,16 @@ public final class EconomyLdCompat implements NpcsLdAddon {
             UUID uuid = player.getUUID();
             String name = player.getName().getString();
             EconomyManager mgr = EconomyManager.getInstance();
-            java.util.concurrent.CompletableFuture<?> done = switch (op) {
-                case GIVE -> mgr.give(uuid, name, amount);
-                case TAKE -> mgr.take(uuid, name, amount);
-                case SET -> mgr.set(uuid, name, Math.max(0, amount));
-            };
-            done.whenComplete((r, e) -> { if (e == null) refreshBalance(player); });
+            if (op != Op.SET && amount <= 0) return;
+            if (op == Op.TAKE) {
+                take(player, amount);
+                return;
+            }
+            CompletableFuture<?> done = op == Op.GIVE ? mgr.give(uuid, name, amount) : mgr.set(uuid, name, Math.max(0, amount));
+            done.whenComplete((r, e) -> {
+                if (e != null) NpcsLd.LOGGER.error("A dialog could not {} {} for {}", op == Op.GIVE ? "give" : "set the balance to", amount, name, e);
+                refreshBalance(player);
+            });
         }
     }
 
@@ -164,6 +214,6 @@ public final class EconomyLdCompat implements NpcsLdAddon {
             refreshBalance(player); // the purchase just changed it
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> refreshBalance(handler.getPlayer()));
-        ServerLifecycleEvents.SERVER_STOPPED.register(s -> { BALANCE.clear(); BOUGHT.clear(); });
+        ServerLifecycleEvents.SERVER_STOPPED.register(s -> { BALANCE.clear(); BOUGHT.clear(); BEING_TAKEN.clear(); ASKED.clear(); });
     }
 }

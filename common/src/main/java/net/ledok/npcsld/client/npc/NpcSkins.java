@@ -7,6 +7,7 @@ import net.ledok.npcsld.npc.SkinSource;
 import net.ledok.npcsld.client.dialog.InlineTextures;
 import net.ledok.npcsld.util.ImagePlaceholders;
 import net.ledok.vectorlib.platform.Services;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.HttpTexture;
 import net.minecraft.client.resources.DefaultPlayerSkin;
@@ -16,7 +17,6 @@ import net.minecraft.world.level.block.entity.SkullBlockEntity;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -40,20 +40,15 @@ public final class NpcSkins {
     private static final Resolved STEVE = new Resolved(STEVE_WIDE, false);
 
     private static final Map<SkinSource, Resolved> RESOLVED = new ConcurrentHashMap<>();
-    private static final Set<SkinSource> PENDING = ConcurrentHashMap.newKeySet();
+    private static final SkinTries TRIES = new SkinTries();
 
     private NpcSkins() {}
 
     /** Texture and slimness for a skin source given the NPC's model preference. */
     public static Resolved resolve(SkinSource source, ModelType model) {
         Resolved r = RESOLVED.get(source);
-        if (r == null) {
-            r = switch (source) {
-                case SkinSource.Default d -> defaultSkin(d, model);
-                case SkinSource.Player p -> { startPlayerLookup(p); yield STEVE; }
-                case SkinSource.Url u -> { startDownload(u); yield STEVE; }
-            };
-        }
+        if (r == null || TRIES.open(source)) ask(source);
+        if (r == null) r = source instanceof SkinSource.Default d ? defaultSkin(d, model) : STEVE;
         boolean slim = switch (model) {
             case AUTO -> r.slim();
             case CLASSIC -> false;
@@ -85,10 +80,15 @@ public final class NpcSkins {
             return both[defaultSkinSlim(d, model) ? 1 : 0];
         }
         Resolved r = RESOLVED.get(source);
-        if (r != null) return r == STEVE ? steve(model == ModelType.SLIM) : r.texture();
+        if (r == null || TRIES.open(source)) ask(source);
+        return r == null ? steve(model == ModelType.SLIM) : r.texture();
+    }
+
+    /** Look the skin up, unless that was done a short while ago. */
+    private static void ask(SkinSource source) {
+        if (source instanceof SkinSource.Default || !TRIES.begin(source, Util.getMillis())) return;
         if (source instanceof SkinSource.Player p) startPlayerLookup(p);
         else if (source instanceof SkinSource.Url u) startDownload(u);
-        return steve(model == ModelType.SLIM);
     }
 
     private static ResourceLocation steve(boolean slim) { return slim ? STEVE_SLIM : STEVE_WIDE; }
@@ -114,40 +114,49 @@ public final class NpcSkins {
     }
 
     private static void startPlayerLookup(SkinSource.Player p) {
-        if (!PENDING.add(p)) return;
+        boolean[] found = { false };
         SkullBlockEntity.fetchGameProfile(p.name()).thenCompose(opt -> {
+            // Without its textures it is only what the game makes up when Mojang doesn't answer.
+            found[0] = opt.isPresent() && opt.get().getProperties().containsKey("textures");
             GameProfile profile = opt.orElseGet(() -> new GameProfile(java.util.UUID.nameUUIDFromBytes(
                     ("OfflinePlayer:" + p.name()).getBytes(StandardCharsets.UTF_8)), p.name()));
             return Minecraft.getInstance().getSkinManager().getOrLoad(profile);
         }).whenComplete((skin, err) -> {
             if (err != null || skin == null) {
                 NpcsLd.LOGGER.warn("Could not load skin for player '{}'", p.name(), err);
-                RESOLVED.put(p, STEVE);
-            } else {
+            } else if (found[0] || TRIES.open(p)) { // a stand-in that nobody waits for any more would stay for good
                 RESOLVED.put(p, new Resolved(skin.texture(), skin.model() == PlayerSkin.Model.SLIM));
+                if (found[0]) TRIES.end(p);
             }
-            PENDING.remove(p);
         });
     }
 
     private static void startDownload(SkinSource.Url u) {
-        if (!PENDING.add(u)) return;
-        String hash = sha1(u.url());
-        ResourceLocation id = NpcsLd.id("skins/" + hash);
-        Path cacheDir = Services.PLATFORM.getConfigDirectory().resolve(NpcsLd.MOD_ID).resolve("skin_cache");
-        File cacheFile = cacheDir.resolve(hash + ".png").toFile();
+        ResourceLocation id = NpcsLd.id("skins/" + sha1(u.url()));
+        File cacheFile = cacheFile(u);
         cacheFile.getParentFile().mkdirs();
         // HttpTexture downloads off-thread, processes legacy 64x32 skins, and registers itself when ready.
         HttpTexture texture = new HttpTexture(cacheFile, u.url(), DefaultPlayerSkin.getDefaultTexture(), true, () -> {
             RESOLVED.put(u, new Resolved(id, false));
-            PENDING.remove(u);
+            TRIES.end(u);
         });
         Minecraft.getInstance().getTextureManager().register(id, texture);
+    }
+
+    private static File cacheFile(SkinSource.Url u) {
+        return Services.PLATFORM.getConfigDirectory().resolve(NpcsLd.MOD_ID).resolve("skin_cache").resolve(sha1(u.url()) + ".png").toFile();
     }
 
     /** Drop cached lookups (e.g. after a skin was changed and should be re-fetched). */
     public static void invalidate(SkinSource source) {
         RESOLVED.remove(source);
+        TRIES.end(source);
+        if (source instanceof SkinSource.Url u) cacheFile(u).delete(); // or the old picture would come from there
+    }
+
+    /** What didn't load is asked for anew on the next server. */
+    public static void onDisconnected() {
+        TRIES.endAll().forEach(RESOLVED::remove);
     }
 
     private static String sha1(String s) {

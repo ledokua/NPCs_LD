@@ -61,11 +61,11 @@ public final class QuestEndNode extends QuestNode {
         public Ending withFromStep(Optional<Integer> v) { return new Ending(outcome, text, reputation, takeItems, needsReady, recipient, listed, v); }
     }
 
-    public static final MapCodec<QuestEndNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+    public static final MapCodec<QuestEndNode> CODEC = noticingGaps(RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),
             QUEST_ID.fieldOf("quest").forGetter(QuestNode::quest),
             Ending.CODEC.forGetter(QuestEndNode::ending)
-    ).apply(i, QuestEndNode::new));
+    ).apply(i, QuestEndNode::new)));
 
     public static final List<PortDef> PORTS = List.of(PortDef.flowIn(PortDef.IN), PortDef.flowOut(PortDef.NEXT), PortDef.flowOut(NOT_READY));
 

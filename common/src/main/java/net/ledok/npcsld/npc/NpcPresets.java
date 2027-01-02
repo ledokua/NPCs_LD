@@ -13,7 +13,6 @@ import net.minecraft.server.MinecraftServer;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -100,9 +99,8 @@ public final class NpcPresets {
             Optional<String> kept = load(file).flatMap(NpcPreset::comment);
             if (kept.isPresent()) preset = new NpcPreset(preset.npc(), preset.dialogs(), kept);
         }
-        Files.createDirectories(file.getParent());
         JsonElement json = NpcPreset.CODEC.encodeStart(DialogManager.ops(), preset).getOrThrow();
-        Files.writeString(file, DialogManager.GSON.toJson(json), StandardCharsets.UTF_8);
+        net.ledok.npcsld.util.LocalFiles.write(file, DialogManager.GSON.toJson(json));
         return file;
     }
 
@@ -142,9 +140,12 @@ public final class NpcPresets {
      * Resolve a preset for spawning: every bundled dialog is written to the local folders under its own id
      * (datapack-namespace ids are redirected into {@code world:}) and the returned data points at the right one.
      * {@code open_dialog} actions inside the bundled graphs follow the same redirects, so a chain spawned from a
-     * datapack keeps working after that datapack is removed.
+     * datapack keeps working after that datapack is removed. A dialog of that id that says something else, newer than the
+     * preset perhaps, is kept as a copy beside it.
+     *
+     * @param replaced told of every dialog that happened to
      */
-    public static NpcData resolveForSpawn(String name, NpcPreset preset) throws IOException {
+    public static NpcData resolveForSpawn(String name, NpcPreset preset, java.util.function.Consumer<ResourceLocation> replaced) throws IOException {
         Map<ResourceLocation, ResourceLocation> redirects = new LinkedHashMap<>();
         for (ResourceLocation id : preset.dialogs().keySet()) {
             boolean writable = DialogManager.WORLD_NAMESPACE.equals(id.getNamespace())
@@ -154,10 +155,13 @@ public final class NpcPresets {
         NpcData data = preset.npc();
         if (data.dialog().map(redirects::containsKey).orElse(false)) data = data.withDialog(Optional.of(redirects.get(data.dialog().get())));
         for (var e : preset.dialogs().entrySet()) {
-            DialogManager.get().saveLocal(redirects.getOrDefault(e.getKey(), e.getKey()), redirectDialogs(e.getValue(), redirects));
+            ResourceLocation id = redirects.getOrDefault(e.getKey(), e.getKey());
+            if (DialogManager.get().saveLocalKeeping(id, redirectDialogs(e.getValue(), redirects))) replaced.accept(id);
         }
         return data;
     }
+
+    public static NpcData resolveForSpawn(String name, NpcPreset preset) throws IOException { return resolveForSpawn(name, preset, id -> {}); }
 
     /** Copy of {@code g} with every {@code open_dialog} target in {@code redirects} rewritten (groups included). */
     public static DialogGraph redirectDialogs(DialogGraph g, Map<ResourceLocation, ResourceLocation> redirects) {

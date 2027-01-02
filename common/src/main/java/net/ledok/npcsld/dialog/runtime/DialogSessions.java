@@ -77,17 +77,20 @@ public final class DialogSessions {
         return SESSIONS.get(player.getUUID());
     }
 
-    /** The quests' own walks that are on somebody's screen, as they would be put away this moment. */
-    static Map<UUID, ParkedSessionsData.Parked> errands() {
-        Map<UUID, ParkedSessionsData.Parked> out = new java.util.HashMap<>();
-        SESSIONS.forEach((uuid, s) -> {
-            ParkedSessionsData.Parked now = s.errand() == null ? null : s.snapshotParked();
-            if (now != null) out.put(uuid, now);
-        });
+    /** Whose conversation would be put away, and not simply closed, if they left this moment: it waits, or it is a quest's own walk. */
+    static java.util.Set<UUID> unfinished() {
+        java.util.Set<UUID> out = new java.util.HashSet<>();
+        SESSIONS.forEach((uuid, s) -> { if (isUnfinished(s)) out.add(uuid); });
         return out;
     }
 
-    static boolean hasErrands() { return SESSIONS.values().stream().anyMatch(s -> s.errand() != null); }
+    /** That conversation as it would be put away this moment, or null. */
+    static ParkedSessionsData.@Nullable Parked unfinished(UUID player) {
+        DialogSession s = SESSIONS.get(player);
+        return s != null && isUnfinished(s) ? s.snapshotParked() : null;
+    }
+
+    private static boolean isUnfinished(DialogSession s) { return s.isWaiting() || s.errand() != null; }
 
     static void remove(DialogSession session) {
         if (SESSIONS.remove(session.player().getUUID(), session)) {
@@ -132,6 +135,24 @@ public final class DialogSessions {
         if (SESSIONS.isEmpty()) return;
         long now = server.getTickCount();
         for (DialogSession s : SESSIONS.values()) s.tickWait(now);
+        if (now % 20 == 0) {
+            for (DialogSession s : java.util.List.copyOf(SESSIONS.values())) if (s.onlyWaits()) letQuestSpeak(s);
+        }
+    }
+
+    /**
+     * A Wait For can stand for days. What a quest has to say meanwhile doesn't wait that long: the wait steps aside, and
+     * comes back as it was when the quest has said it.
+     */
+    private static void letQuestSpeak(DialogSession waits) {
+        ServerPlayer player = waits.player();
+        ParkedSessionsData store = ParkedSessionsData.get(player.server);
+        if (!player.isAlive() || !store.hasUnsaid(player.getUUID())) return;
+        SESSIONS.remove(player.getUUID(), waits); // out of the map first: it must not come straight back
+        parkWaiting(waits);
+        waits.close();
+        store.raiseUnsaid(player.getUUID());
+        resumeParked(player);
     }
 
     /**
@@ -159,7 +180,7 @@ public final class DialogSessions {
 
     /** Pushes {@code s}'s parked record if it is sitting in a wait; anything else is not worth keeping. */
     private static void parkWaiting(DialogSession s) {
-        if (!s.isWaiting() && s.errand() == null) return;
+        if (!isUnfinished(s)) return;
         ParkedSessionsData.Parked snapshot = s.snapshotParked();
         if (snapshot == null) return;
         ParkedSessionsData.get(s.player().serverLevel().getServer()).push(s.player().getUUID(), snapshot);
@@ -182,27 +203,44 @@ public final class DialogSessions {
     /**
      * {@code /npcs_ld dialog continue}, the join hook and the after-interruption resume: bring the most
      * recently parked conversation back exactly where it stood. Each record tried is consumed — one that
-     * no longer fits the dialog (the graph was edited or deleted meanwhile) is dropped with a log line
-     * and the next one down gets its turn.
+     * no longer fits the dialog (the graph was edited meanwhile) is dropped with a log line and the next one
+     * down gets its turn. One whose dialog isn't there at all stays: a file that is missing or broken today
+     * can be back tomorrow.
      */
     public static boolean resumeParked(ServerPlayer player) {
         ParkedSessionsData store = ParkedSessionsData.get(player.serverLevel().getServer());
         if (store.peek(player.getUUID()) == null) return false;
         DialogSession old = SESSIONS.remove(player.getUUID());
         if (old != null) old.close();
+        java.util.List<ParkedSessionsData.Parked> unreadable = new java.util.ArrayList<>();
+        try {
+            return resumeNext(player, store, unreadable);
+        } finally {
+            store.putBack(player.getUUID(), unreadable);
+        }
+    }
+
+    private static boolean resumeNext(ServerPlayer player, ParkedSessionsData store, java.util.List<ParkedSessionsData.Parked> unreadable) {
         ParkedSessionsData.Parked parked;
         while ((parked = store.pop(player.getUUID())) != null) {
             if (parked.errand().isPresent() && !stillDue(player, parked.errand().get())) continue;
+            if (!net.ledok.npcsld.dialog.DialogManager.get().isWhole(parked.graph())) {
+                unreadable.add(parked);
+                continue;
+            }
             DialogSession session = new DialogSession(NEXT_ID.getAndIncrement(), player, parked);
+            // In the map before it moves: what it does may look for the player's conversation, or start another quest.
+            SESSIONS.put(player.getUUID(), session);
             if (!session.restoreParked(parked)) {
+                SESSIONS.remove(player.getUUID(), session);
                 net.ledok.npcsld.NpcsLd.LOGGER.info("Dropping parked conversation {} for {}: the dialog moved on",
                         parked.graph(), player.getGameProfile().getName());
                 parked.errand().ifPresent(e -> net.ledok.npcsld.quest.QuestEngine.walkLost(player, e));
                 continue;
             }
             if (session.isClosed()) continue; // one put away unbegun may have had nothing to say after all
-            SESSIONS.put(player.getUUID(), session);
-            store.dropGraph(player.getUUID(), parked.graph()); // deeper copies of the same quest are stale now
+            // Deeper copies of the same conversation are stale now. A quest's own line is no such copy.
+            if (parked.errand().isEmpty()) store.dropGraph(player.getUUID(), parked.graph());
             net.ledok.npcsld.api.DialogEvents.fireStarted(player, session.npc(), parked.graph());
             return true;
         }
@@ -211,9 +249,14 @@ public final class DialogSessions {
 
     /** What quests kept for a dead player, done as for a living one: at once, whatever conversation is open; only what there is to say waits. */
     private static void afterRespawn(ServerPlayer player) {
-        for (ParkedSessionsData.Parked p : ParkedSessionsData.get(player.server).takeUnbegun(player.getUUID())) {
+        ParkedSessionsData store = ParkedSessionsData.get(player.server);
+        for (ParkedSessionsData.Parked p : store.takeUnbegun(player.getUUID())) {
             String errand = p.errand().orElse(""), port = p.port().orElse("");
             if (errand.isEmpty() || !stillDue(player, errand)) continue;
+            if (!net.ledok.npcsld.dialog.DialogManager.get().isWhole(p.graph())) {
+                store.putBack(player.getUUID(), java.util.List.of(p));
+                continue;
+            }
             var ref = new net.ledok.npcsld.quest.QuestIndex.Ref(p.graph(), p.groupPath(), p.lineNode().orElse(""));
             if (DialogSession.has(ref)) {
                 background(player, p.npc().orElse(null), ref, port, errand);

@@ -54,8 +54,25 @@ dependencies {
     implementation project(path: ':common', configuration: 'namedElements')
 }
 
+// Game tests (src/gametest) are a mod of their own, so nothing of them ends up in the jar:
+// ./gradlew :fabric:runGametest
+sourceSets {
+    gametest {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
 loom {
     runs {
+        gametest {
+            server()
+            name = "Game Tests"
+            source sourceSets.gametest
+            vmArg "-Dfabric-api.gametest"
+            vmArg "-Dfabric-api.gametest.report-file=${layout.buildDirectory.get().asFile}/gametest-report.xml"
+            runDir = "build/gametest"
+        }
         client { ideConfigGenerated = true; runDir = "run" }
         server { ideConfigGenerated = true; runDir = "run-server" }
     }

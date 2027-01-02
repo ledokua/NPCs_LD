@@ -78,6 +78,10 @@ public final class DialogSession {
     private boolean canContinue;
     /** Bumped for every line sent; a Choose quoting an older one is answering a line we have left. */
     private int viewId;
+    /** An answer given while the player was dead: {view id, index}. The client sends it only once, so it is kept for the respawn. */
+    private int @Nullable [] answerKept;
+    /** The node the walk is at, to name it when something goes wrong there. */
+    private @Nullable String walkingAt;
     /** One line and one wait may be claimed per walk; the rest of a Split's branches only run side effects. */
     private boolean lineClaimed;
     private boolean waitClaimed;
@@ -98,6 +102,8 @@ public final class DialogSession {
      * lines keep out of the player's way, and it is never lost to an interruption, since the quest hangs on it.
      */
     private final @Nullable String errand;
+    /** The player began it just now: it is no quest's own walk, and not one that was put away and came back. */
+    private final boolean fresh;
     /** A quest's walk while the player is in another conversation: things get done, but what there is to say waits. */
     private boolean offstage;
     private final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> anchorDim;
@@ -114,6 +120,7 @@ public final class DialogSession {
         this.anchorPos = at.position();
         this.anchorDim = at.level().dimension();
         this.errand = null;
+        this.fresh = true;
     }
 
     /** A quest's own walk. @param offstage the player is in another conversation just now */
@@ -123,6 +130,7 @@ public final class DialogSession {
         this.npcUuid = npcUuid;
         this.graphId = graphId;
         this.errand = quest;
+        this.fresh = false;
         this.offstage = offstage;
         this.ctx = new ServerDialogContext(this);
         this.anchorPos = player.position();
@@ -143,6 +151,7 @@ public final class DialogSession {
         this.anchorPos = parked.anchorPos();
         this.anchorDim = parked.anchorDim();
         this.respawnedAway = parked.respawnedAway();
+        this.fresh = false;
         this.errand = parked.errand().map(e -> e.substring(0, e.lastIndexOf('@'))).orElse(null);
     }
 
@@ -177,8 +186,10 @@ public final class DialogSession {
     public ResourceLocation graphId() { return graphId; }
     /** The quest this conversation walks by itself, or null for one the player began. */
     public @Nullable String errand() { return errand; }
+    /** False for a conversation that goes on by itself: a quest's own walk, or one that comes back after a relog or an interruption. */
+    public boolean begunByPlayer() { return fresh; }
     boolean canContinue() { return current != null && canContinue; }
-    int viewId() { return viewId; }
+    public int viewId() { return viewId; }
     public boolean isClosed() { return closed; }
     public @Nullable DialogNode currentNode() { return current; }
     public net.minecraft.world.phys.Vec3 anchorPos() { return anchorPos; }
@@ -242,12 +253,11 @@ public final class DialogSession {
         interactPending = false;
         frames.clear();
         frames.push(new Frame(graph, null));
-        Optional<String> start = pickStart(graph);
-        if (start.isEmpty()) {
-            close();
-            return;
-        }
-        run(start.get());
+        guarded(() -> {
+            Optional<String> start = pickStart(graph);
+            if (start.isEmpty()) close();
+            else run(start.get());
+        });
     }
 
     /**
@@ -259,6 +269,10 @@ public final class DialogSession {
     public void choose(int viewId, int index) {
         if (closed || current == null) return;
         if (viewId != this.viewId) return; // answering a line we have already moved past
+        if (!player().isAlive()) { // what an answer leads to would be given to somebody who is about to lose it
+            answerKept = new int[] { viewId, index };
+            return;
+        }
         if (index == DialogPayloads.Choose.CONTINUE) {
             if (!canContinue) return;
             DialogNode from = current;
@@ -270,8 +284,27 @@ public final class DialogSession {
         Offered o = offered.get(index);
         // Re-check on the server: the client cannot unlock a disabled option.
         if (!o.enabled()) return;
-        current = null;
-        runFrom(advance(o.node().id(), PortDef.NEXT));
+        guarded(() -> {
+            // The line may have stood there for minutes: the money it asks for can be spent since.
+            DialogNode line = current;
+            if (optionsNow(line).stream().noneMatch(n -> n.enabled() && n.node() == o.node())) {
+                lineClaimed = false;
+                present(line);
+                return;
+            }
+            current = null;
+            runFrom(advance(o.node().id(), PortDef.NEXT));
+        });
+    }
+
+    /** A condition or an action that fails ends this conversation, and nothing else: not the tick, nor anybody else's. */
+    private void guarded(Runnable walk) {
+        try {
+            walk.run();
+        } catch (RuntimeException | LinkageError e) {
+            NpcsLd.LOGGER.error("Dialog {} failed for {} at node '{}'; the conversation ends", graphId, lastPlayer.getGameProfile().getName(), walkingAt, e);
+            close();
+        }
     }
 
     public void close() {
@@ -394,19 +427,33 @@ public final class DialogSession {
         // branch other than the one that showed the line: this runtime has a single cursor, so answering
         // the line is the end of that fan-out rather than the start of a second thread.
         waiting = null;
+        answerKept = null;
         stepsLeft = MAX_STEPS;
-        walk(cur);
-        if (!closed && current == null && waiting == null) close(); // ran off the end (or hit the step guard)
+        guarded(() -> {
+            walk(cur);
+            if (!closed && current == null && waiting == null) close(); // ran off the end (or hit the step guard)
+        });
+    }
+
+    /** The file could be read only in part, and this node is not what its author wrote: a price may be missing from it, or a condition. */
+    private boolean stopsAt(GraphNode node) {
+        if (!node.incomplete()) return false;
+        NpcsLd.LOGGER.error("Dialog {}: node '{}' could not be read completely, so the conversation with {} ends there", graphId, node.id(),
+                lastPlayer.getGameProfile().getName());
+        close();
+        return true;
     }
 
     private void walk(@Nullable Hop cur) {
         while (cur != null && !closed && stepsLeft-- > 0) {
             GraphNode node = frames.peek().graph().node(cur.node());
+            walkingAt = cur.node();
             if (node == null) {
                 NpcsLd.LOGGER.warn("Dialog {}: unknown node '{}'", graphId, cur.node());
                 cur = advance(cur.node(), PortDef.NEXT);
                 continue;
             }
+            if (stopsAt(node)) return;
             switch (node) {
                 case ActionNode a -> {
                     // Every action in the list runs; open/close dialog apply after the whole list.
@@ -662,9 +709,18 @@ public final class DialogSession {
 
     /** Called every server tick by {@link DialogSessions}. */
     void tickWait(long serverTick) {
-        if (closed || waiting == null) return;
-        WaitState w = waiting;
+        if (closed) return;
         ServerPlayer player = player();
+        // What comes next may be given, and the dead lose it. Time goes on, so what ran out meanwhile comes right after the respawn.
+        if (!player.isAlive()) return;
+        if (answerKept != null) {
+            int[] answer = answerKept;
+            answerKept = null;
+            choose(answer[0], answer[1]);
+            return;
+        }
+        if (waiting == null) return;
+        WaitState w = waiting;
         if (w.abandonRadius() > 0 && serverTick % ABANDON_CHECK == 0) {
             boolean outside = player.level().dimension() != anchorDim
                     || player.position().distanceToSqr(anchorPos) > w.abandonRadius() * w.abandonRadius();
@@ -687,7 +743,7 @@ public final class DialogSession {
                             : c.test(ctx);
                 }
                 pass = w.mode().combine(values);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 // Polled every few ticks — a throwing condition would otherwise log forever.
                 NpcsLd.LOGGER.error("Dialog {}: wait_for condition failed for {}", graphId, player.getGameProfile().getName(), e);
                 close();
@@ -697,6 +753,16 @@ public final class DialogSession {
             sendProgress(w);
         }
         if (serverTick >= w.deadline()) resume(w, w.next());
+    }
+
+    /** In a Wait For, with nothing on the screen that the player could answer: it can step aside for a moment without being missed. */
+    boolean onlyWaits() {
+        return waiting != null && waiting.source() != null && !canAnswer();
+    }
+
+    private boolean canAnswer() {
+        if (current == null) return false;
+        return !canContinue || current.autoContinue() > 0 || current.presentation().filter("pinned"::equals).isEmpty();
     }
 
     /** Leave the parked state through {@code hop} (null ends the conversation, as ever). */
@@ -816,31 +882,40 @@ public final class DialogSession {
                 .map(e -> new Hop(e.toNode(), e.toPort())).orElse(null);
     }
 
+    /** What {@code dialog} offers this moment: edges out of its 'options' port, walked through condition / gate nodes, top to bottom. */
+    private List<Offered> optionsNow(DialogNode dialog) {
+        java.util.Map<String, Offered> found = new java.util.LinkedHashMap<>();
+        collectOptions(frames.peek().graph(), dialog.id(), PortDef.OPTIONS, true, new HashSet<>(), new java.util.HashMap<>(), found);
+        List<Offered> list = new ArrayList<>(found.values());
+        list.sort(Comparator.<Offered>comparingDouble(o -> o.node().pos().y()).thenComparingDouble(o -> o.node().pos().x()));
+        return List.copyOf(list);
+    }
+
     /**
      * Follow {@code port} out of {@code nodeId}: option nodes are collected ({@code pass} = the branch leading here
      * held); condition and gate nodes fork into their true / false ports. Options on a failed branch are dropped
-     * unless their lock mode says to show them disabled.
+     * unless their lock mode says to show them disabled; one way that holds is enough, whatever the others say.
      */
-    private void collectOptions(DialogGraph graph, String nodeId, String port, boolean pass, Set<String> seen, List<Offered> out) {
+    private void collectOptions(DialogGraph graph, String nodeId, String port, boolean pass, Set<String> seen,
+                                java.util.Map<String, Boolean> values, java.util.Map<String, Offered> out) {
         for (Edge e : graph.outgoing(nodeId, port)) {
             GraphNode t = graph.node(e.toNode());
             switch (t) {
                 case OptionNode o -> {
-                    if (!seen.add(o.id())) continue;
-                    if (pass) out.add(new Offered(o, true));
-                    else if (o.lockMode() == OptionNode.LockMode.DISABLE) out.add(new Offered(o, false));
+                    if (pass) out.put(o.id(), new Offered(o, true));
+                    else if (o.lockMode() == OptionNode.LockMode.DISABLE) out.putIfAbsent(o.id(), new Offered(o, false));
                 }
                 case ConditionNode c -> {
-                    if (!seen.add(c.id())) continue;
-                    boolean v = evalBool(c, 0);
-                    collectOptions(graph, c.id(), PortDef.TRUE, pass && v, seen, out);
-                    collectOptions(graph, c.id(), PortDef.FALSE, pass && !v, seen, out);
+                    if (!seen.add(pass + c.id())) continue;
+                    boolean v = values.computeIfAbsent(c.id(), k -> evalBool(c, 0));
+                    collectOptions(graph, c.id(), PortDef.TRUE, pass && v, seen, values, out);
+                    collectOptions(graph, c.id(), PortDef.FALSE, pass && !v, seen, values, out);
                 }
                 case GateNode g -> {
-                    if (!seen.add(g.id())) continue;
-                    boolean v = evalBool(g, 0);
-                    collectOptions(graph, g.id(), PortDef.TRUE, pass && v, seen, out);
-                    collectOptions(graph, g.id(), PortDef.FALSE, pass && !v, seen, out);
+                    if (!seen.add(pass + g.id())) continue;
+                    boolean v = values.computeIfAbsent(g.id(), k -> evalBool(g, 0));
+                    collectOptions(graph, g.id(), PortDef.TRUE, pass && v, seen, values, out);
+                    collectOptions(graph, g.id(), PortDef.FALSE, pass && !v, seen, values, out);
                 }
                 case null, default -> {}
             }
@@ -865,8 +940,12 @@ public final class DialogSession {
     }
 
     private boolean evalBool(GraphNode node, int depth) {
+        boolStepsLeft = BoolEval.MAX_STEPS;
         return evalBool(evalCtx(), node, null, depth);
     }
+
+    /** What one value may cost: gates wired in a circle double the work with every round, long before the depth ends it. */
+    private int boolStepsLeft;
 
     /**
      * Boolean value read from {@code node} (via output {@code port} where it matters). Conditions and gates
@@ -874,7 +953,7 @@ public final class DialogSession {
      * input pin reads the value wired into the group's port one level up.
      */
     private boolean evalBool(EvalCtx ec, @Nullable GraphNode node, @Nullable String port, int depth) {
-        if (depth > MAX_BOOL_DEPTH || node == null) return false;
+        if (depth > MAX_BOOL_DEPTH || boolStepsLeft-- <= 0 || node == null) return false;
         return switch (node) {
             case ConditionNode c -> c.condition().test(ctx);
             case GateNode g -> {
@@ -912,16 +991,18 @@ public final class DialogSession {
         return home == null ? Component.empty() : home.name();
     }
 
-    /** Who will be glad of an answer and who won't, when it leads straight to a quest's ending. */
+    /** What an answer that leads straight to a quest's ending, or into a quest, costs: who will be glad and who won't, and which quests it fails. */
     private static Component consequences(DialogGraph graph, OptionNode option, ServerPlayer player) {
         String at = graph.next(option.id(), PortDef.NEXT).orElse(null);
+        net.minecraft.network.chat.MutableComponent out = Component.empty();
         for (int i = 0; i < 8 && at != null; i++) {
             GraphNode n = graph.node(at);
-            if (n instanceof net.ledok.npcsld.dialog.node.QuestEndNode end) return net.ledok.npcsld.quest.QuestFeed.optionHint(player, end);
-            if (!(n instanceof ActionNode)) break;
+            if (n instanceof net.ledok.npcsld.dialog.node.QuestEndNode end) out.append(net.ledok.npcsld.quest.QuestFeed.optionHint(player, end));
+            else if (n instanceof net.ledok.npcsld.dialog.node.QuestStartNode start) out.append(net.ledok.npcsld.quest.QuestFeed.optionHint(player, start));
+            else if (!(n instanceof ActionNode)) break;
             at = graph.next(at, PortDef.NEXT).orElse(null);
         }
-        return Component.empty();
+        return out;
     }
 
     private void present(DialogNode dialog) {
@@ -933,12 +1014,7 @@ public final class DialogSession {
         DialogGraph graph = frames.peek().graph();
         current = dialog;
 
-        // Options: edges out of the dialog's 'options' port, walked through condition / gate nodes,
-        // ordered by option.order then discovery order.
-        List<Offered> list = new ArrayList<>();
-        collectOptions(graph, dialog.id(), PortDef.OPTIONS, true, new HashSet<>(), list);
-        list.sort(Comparator.<Offered>comparingDouble(o -> o.node().pos().y()).thenComparingDouble(o -> o.node().pos().x()));
-        offered = List.copyOf(list);
+        offered = optionsNow(dialog);
         canContinue = offered.stream().noneMatch(Offered::enabled);
 
         Entity npc = npc(); // re-resolved: a restored or long-parked conversation may hold a stale instance

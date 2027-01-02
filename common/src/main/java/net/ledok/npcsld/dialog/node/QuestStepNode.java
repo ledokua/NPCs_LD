@@ -14,13 +14,13 @@ import java.util.List;
  * further already (unless {@code back} is set), is left as it is; flow goes on through {@code next} either way.
  */
 public final class QuestStepNode extends QuestNode {
-    public static final MapCodec<QuestStepNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+    public static final MapCodec<QuestStepNode> CODEC = noticingGaps(RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),
             QUEST_ID.fieldOf("quest").forGetter(QuestNode::quest),
             Codec.intRange(FIRST_STEP, MAX_STEP).fieldOf("step").forGetter(QuestStepNode::step),
             Codec.BOOL.optionalFieldOf("back", false).forGetter(QuestStepNode::back),
             QuestStage.CODEC.forGetter(QuestStepNode::stage)
-    ).apply(i, QuestStepNode::new));
+    ).apply(i, QuestStepNode::new)));
 
     public static final List<PortDef> PORTS = List.of(PortDef.flowIn(PortDef.IN), PortDef.flowOut(PortDef.NEXT), PortDef.flowOut(ADVANCED));
 

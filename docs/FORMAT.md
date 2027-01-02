@@ -251,9 +251,9 @@ A quest is the set of nodes that name the same `quest`, in any dialogs. A player
 | `objectives` | list of objectives ([Part 4](#part-4--quests-and-reputation)) | no | `[]` = the way on leads through a conversation |
 | `mode` | `"all"` \| `"any"` \| `"in_order"` | no | `"all"`; optional objectives are never waited for |
 | `target` | target ([Part 4](#part-4--quests-and-reputation)) | no | absent; where to go while no objective says it better |
-| `after` | list of quest ids | no | `[]`; must be completed first |
+| `after` | list of quest ids | no | `[]`; must have been completed first. Once is enough: a quest that is being repeated locks nothing again |
 | `requires` | list of conditions | no | `[]`; must all hold for the quest to be taken |
-| `closes` | list of quest ids | no | `[]`; cannot go together with this one, both ways round: taking either fails the other if it is under way, and keeps it closed |
+| `closes` | list of quest ids | no | `[]`; cannot go together with this one, both ways round. Taking either fails the other if it is under way. The one that failed so can't be taken back while the other is under way; once it is completed, the other is closed for good. If it fails instead, `retry_after` says when the first may be taken again. An answer that leads straight to a `quest_start` says which quests it fails (`shown.option_hints`) |
 | `time_limit` | int seconds ≥0 | no | `0` = none; counts only while the player is online |
 | `fail_on_death` | bool | no | `false` |
 | `repeat_after` | int seconds, or `-1` | no | `-1` = once only; real time from completing it |
@@ -287,7 +287,7 @@ Does nothing for a player who does not have the quest. A step whose `advanced` i
 | `text` | Markdown string | no | `""`; what the journal says from then on |
 | `reputation` | map reputation id → points | no | `{}`; friends' and rivals' shares come on top |
 | `take_items` | bool | no | `true` = what the objectives of the step it is handed in from asked for is taken; with `mode` `"any"` that is one of them. Things an earlier step only had the player carry stay with them: let `hand_in` or the `quest_deliver` action take those |
-| `needs_ready` | bool | no | `true`; `false` ends the quest whatever is left to do |
+| `needs_ready` | bool | no | `true`; `false` ends the quest whatever is left to do. Nothing is taken from a player who is not that far yet |
 | `recipient` | target | no | the NPC with this dialog |
 | `listed` | bool | no | `true`; `false` keeps the journal silent about this ending |
 | `from_step` | int 1..9999 | no | the quest's last step |
@@ -460,7 +460,7 @@ Every key string is quoted exactly as the codec declares it.
 
 **Wait-For-only** (`WaitOnlyCondition`): event-fed in-memory counters; `test()` is `false` outside a wait_for (validator warns).
 
-**Parked waits persist.** A session parked in a `wait` / `wait_for` is written to `world/data/npcs_ld/parked.dat` on disconnect, server stop, `/npcs_ld dialog pause`, or when a different NPC's conversation cuts in — and re-armed on join, on `dialog continue`, or the moment the interrupting conversation ends. Records stack per player (newest resumed first, capped at 8, oldest dropped; what a quest does by itself behind `advanced` or `failed` is kept beyond that, and saved with the world even while it is on the screen); a fresh start of a graph drops that graph's parked copies (no double-run of already-satisfied waits). Counting conditions store their *completed amount* (so "3 of 5" survives a restart clearing the in-memory tallies), the remaining `timeout_ticks` freeze while parked, and a record whose graph / group / wait node no longer exists is dropped. Nodes are found again **by id** — renaming ids in an edit orphans in-flight records.
+**Parked waits persist.** A session parked in a `wait` / `wait_for` is written to `world/data/npcs_ld/parked.dat` on disconnect, server stop, `/npcs_ld dialog pause`, or when a different NPC's conversation cuts in — and re-armed on join, on `dialog continue`, or the moment the interrupting conversation ends. Records stack per player (newest resumed first, capped at 8, oldest dropped; what a quest does by itself behind `advanced` or `failed` is kept beyond that, and saved with the world even while it is on the screen); a fresh start of a graph drops that graph's parked copies (no double-run of already-satisfied waits). Counting conditions store their *completed amount* (so "3 of 5" survives a restart clearing the in-memory tallies), the remaining `timeout_ticks` freeze while parked, and a record whose group / wait node no longer exists is dropped. One whose dialog file is missing or can't be read is kept until it is back. When a quest has something to say while nothing but a wait is open, the wait steps aside for it and comes back as it was. Nodes are found again **by id** — renaming ids in an edit orphans in-flight records.
 
 **Client-reported** (`ClientCondition`): `key`, `screen_open`, `part_shown`. Shipped to the client inside a wait_for; only one per wait_for (validator ERROR otherwise). Elsewhere always false.
 
@@ -533,8 +533,8 @@ Every key string is quoted exactly as the codec declares it.
 - **Open Parties & Claims** — conditions `openpartiesandclaims:in_claim` (`whose`: `any`, `own`, `party`, `ally`, `server`, `wilderness`), `claim_count` (**counting**, `amount`, `forceload`), `chunks_claimed` (**counting, wait-for-only**, `amount`); actions `bonus_claims` (`claims`, `forceloads` deltas), `unclaim_all` (`dimension`, `""` = all).
 - **Pufferfish Skills** — conditions `puffish_skills:skill` (`category`, `skill`, `unlocked` default true), `category` (`category`), `points` (`category`, `kind`: `left`|`total`|`spent`|`level`|`xp`, `min` default 0, `max` default MAX); actions `set_skill` (`category`, `skill`, `unlock`), `give` (`category`, `unit`: `points`|`xp`|`percent_of_level`, `amount` double), `category` (`category` optional, `op`: `unlock`|`lock`|`reset_skills`|`open_screen`).
 - **Spell Engine** — conditions `spell_engine:has_spell` (`spells`, `where`: `any`|`held`|`spell_book`, `match`: `any`|`all`|`at_least`, `required`), `spell_count` (**counting**, `where`, `amount`), `cast_spell` (**counting, wait-for-only**, `spells`, `amount`), `bind_spell` (**counting, wait-for-only**, `spells`, `pool` `""` = any, `complete` default false, `amount`; Spell Engine 1.10.7+ — counts binds at the Spell Binding Table only, the level-up choice screen never counts); action `set_spell` (`spells`, `where` default `spell_book`, `add` default true).
-- **Waystones** — conditions `waystones:activated` (`name`, `""` = any), `activated_count` (**counting**, `amount`), `teleported` (**counting, wait-for-only**, `name`, `amount`); actions `activate` (`name`, `activate` default true), `warp` (`name`, `free` default true).
-- **Economy_LD** (Fabric only) — condition `economy_ld:balance` `{"min": 0, "max": 9223372036854775807}`: longs, `min` default 0, `max` default `Long.MAX_VALUE` (unbounded when omitted; `"max": 0` means "at most 0"); unknown/uncached balance → false. `bought` (**counting, wait-for-only**, `item` optional, `amount`). Action `economy_ld:balance` `{"op": "give"|"take"|"set", "amount": 100}` (`take` with insufficient funds does nothing).
+- **Waystones** — conditions `waystones:activated` (`name`, `""` = any), `activated_count` (**counting**, `amount`), `teleported` (**counting, wait-for-only**, `name`, `amount`); actions `activate` (`name`, `activate` default true), `warp` (`name`, `free` default true). `name` is the waystone's name in any case, its position `"120 64 -8"`, or its UUID. Players can give theirs any name, so of several with the same one an action takes a global waystone first, then one without an owner, then the nearest; the position is the sure way.
+- **Economy_LD** (Fabric only) — condition `economy_ld:balance` `{"min": 0, "max": 9223372036854775807}`: longs, `min` default 0, `max` default `Long.MAX_VALUE` (unbounded when omitted; `"max": 0` means "at most 0"); unknown/uncached balance → false. `bought` (**counting, wait-for-only**, `item` optional, `amount`). Action `economy_ld:balance` `{"op": "give"|"take"|"set", "amount": 100}` (`take` with insufficient funds does nothing but leave a line in the server's log). What a dialog is taking counts as gone at once, so a `balance` condition asked right after it is right.
 - **Trinkets** (Fabric only) — slot spec `"hand/ring"`, `"ring"`, `"hand"`, `""` = everything. Condition `trinkets:equipped` (`slot`, `item` optional, `count`, `match_data`, `data`); actions `give` (`item` id only, `slot`, `count` 1–99, `data`), `clear` (`slot`, `item` optional, `to`: `destroy`|`inventory`|`drop`), `modify_slots` (`slot` required, `key` default `"dialog"`, `amount` -100..100 default 1).
 
 ## 4. Summary
@@ -687,7 +687,9 @@ The quest nodes are in Part 1 §5, the conditions and actions in Part 2. A worke
 - `text` — left out, it is made up from the condition ("Bring: 8 × Iron Ingot") in the player's language.
 - `id` — for `quest` conditions to ask after it. `optional` — not waited for. `hidden` — not listed until done.
 - `hand_in` — for `item`: given away bit by bit, with `quest_deliver` or at the end, and what was given stays given. In a step with `advanced` wired only what was given counts; in the last one, what the player carries does too. In a step of `mode` `"any"`, `quest_deliver` hands over for one objective: one the player can finish now, else the one furthest along; nothing when another is done already and none can be finished.
+  Of an `optional` one, the end takes either all that is still wanted or nothing.
 - Once done, an objective stays done, except `item` without `hand_in` and `flag`.
+- **Editing a quest players are in:** each objective keeps its count when others are added, removed or moved, and when only its own amount changes; one that asks for something else begins at nothing. While a dialog file can't be read, or a node of it only in part, its steps stand still and keep their counts. A player whose step was taken out goes back to the next lower one.
 
 ## 2. Target
 
@@ -718,7 +720,7 @@ The server's switches; a missing key keeps the value below, a missing file is th
   "npc_visibility": true, "share_kills": 0 }
 ```
 
-`shown.consequences`, when present, takes the place of what each quest says. `shown.map` is what the journal's map tells of quests the player has not come to: `"off"` = no map, `"known"` = only the quests in the journal anyway, `"next"` = those right after them too, as `???`, `"all"` = every quest by its name. The map is a page of the journal once some quest comes `after` another. `share_kills` is a radius in blocks within which players share a kill. `npc_visibility: false` shows every NPC to everybody whatever its `visible_when`.
+`shown.consequences`, when present, takes the place of what each quest says. `shown.map` is what the journal's map tells of quests the player has not come to: `"off"` = no map, `"known"` = only the quests in the journal anyway, `"next"` = those right after them too, as `???`, `"all"` = every quest by its name. The map is a page of the journal once some quest comes `after` another. `share_kills` is a radius in blocks within which players share a kill; it holds for `kill` objectives, not for `entity_killed`, which reads the player's own statistics. `npc_visibility: false` shows every NPC to everybody whatever its `visible_when`.
 
 ## 5. Templates
 

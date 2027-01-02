@@ -243,7 +243,7 @@ public final class Forms {
                         (c, v) -> new ItemCondition(c.item(), c.count(), Boolean.parseBoolean(v), c.data())),
                 new Field<>("data (picker fills it; JSON patch)", Field.Kind.JSON, List.of(),
                         c -> c.data().map(Forms::patchToJson).orElse(""),
-                        (c, v) -> new ItemCondition(c.item(), c.count(), c.matchData(), patchFromJson(v)))));
+                        (c, v) -> new ItemCondition(c.item(), c.count(), c.matchData(), patchOr(v, c.data())))));
         condition(ConditionTypes.PERMISSION, "permission level", () -> new PermissionCondition(2), Form.of(
                 new Field<>("level (0-4)", Field.Kind.INT, List.of(), c -> String.valueOf(c.level()), (c, v) -> new PermissionCondition(Math.max(0, Math.min(4, Parse.intOr(v, c.level())))))));
 
@@ -258,15 +258,15 @@ public final class Forms {
                 new Field<>("item", Field.Kind.ITEM, List.of(), a -> itemId(a.item().value()),
                         (a, v) -> item(v).map(h -> new GiveItemAction(h, a.count(), a.data(), a.powerLevel())).orElse(a)),
                 new Field<>("count", Field.Kind.INT, List.of(), a -> String.valueOf(a.count()),
-                        (a, v) -> new GiveItemAction(a.item(), Math.max(1, Parse.intOr(v, a.count())), a.data(), a.powerLevel())),
+                        (a, v) -> new GiveItemAction(a.item(), clamp(Parse.intOr(v, a.count()), 1, 6400), a.data(), a.powerLevel())),
                 new Field<>("data (picker fills it; JSON patch)", Field.Kind.JSON, List.of(),
                         a -> a.data().map(Forms::patchToJson).orElse(""),
-                        (a, v) -> new GiveItemAction(a.item(), a.count(), patchFromJson(v), a.powerLevel()))));
+                        (a, v) -> new GiveItemAction(a.item(), a.count(), patchOr(v, a.data()), a.powerLevel()))));
         // Item-scaling compat (Dungeon Difficulty) installs the scaler during main init, before forms build.
         if (GiveItemAction.POWER_SCALER != null) {
             giveFields.add(new Field<>("power level (Dungeon Difficulty, 0 = off)", Field.Kind.INT, List.of(),
                     a -> String.valueOf(a.powerLevel()),
-                    (a, v) -> new GiveItemAction(a.item(), a.count(), a.data(), Math.max(0, Parse.intOr(v, a.powerLevel())))));
+                    (a, v) -> new GiveItemAction(a.item(), a.count(), a.data(), clamp(Parse.intOr(v, a.powerLevel()), 0, 10000))));
         }
         action(ActionTypes.GIVE_ITEM, "give item", () -> new GiveItemAction(BuiltInRegistries.ITEM.wrapAsHolder(Items.BREAD), 1),
                 new Form<>(List.copyOf(giveFields)));
@@ -320,7 +320,7 @@ public final class Forms {
                         (a, v) -> new HealAction(HealAction.Mode.valueOf(v.toUpperCase(java.util.Locale.ROOT)), a.percent(), a.of())),
                 new Field<>("percent (damage ignores armor; 100% of current hp kills)", Field.Kind.FLOAT, List.of(),
                         a -> String.valueOf(a.percent()),
-                        (a, v) -> new HealAction(a.mode(), parseFloat(v, a.percent()), a.of())),
+                        (a, v) -> new HealAction(a.mode(), Math.max(0, Math.min(10000, parseFloat(v, a.percent()))), a.of())),
                 new Field<>("of", Field.Kind.ENUM, List.of("max_hp", "current_hp"),
                         a -> a.of().name().toLowerCase(java.util.Locale.ROOT),
                         (a, v) -> new HealAction(a.mode(), a.percent(), HealAction.Of.valueOf(v.toUpperCase(java.util.Locale.ROOT))))));
@@ -340,7 +340,7 @@ public final class Forms {
                                 ClearItemAction.Destination.valueOf(v.toUpperCase(java.util.Locale.ROOT)))),
                 new Field<>("data (picker fills it; JSON patch)", Field.Kind.JSON, List.of(),
                         a -> a.data().map(Forms::patchToJson).orElse(""),
-                        (a, v) -> new ClearItemAction(a.item(), a.count(), a.matchData(), patchFromJson(v), a.to()))));
+                        (a, v) -> new ClearItemAction(a.item(), a.count(), a.matchData(), patchOr(v, a.data()), a.to()))));
         action(ActionTypes.MESSAGE, "message", () -> new MessageAction(net.minecraft.network.chat.Component.literal("Hello, {player}!"), MessageAction.Display.CHAT), Form.of(
                 new Field<>("text", Field.Kind.COMPONENT, List.of(),
                         a -> toJson(net.minecraft.network.chat.ComponentSerialization.CODEC, a.text()),
@@ -419,7 +419,7 @@ public final class Forms {
                         (c, v) -> v.isBlank() ? new UsingItemCondition(Optional.empty(), c.minTicks())
                                 : ItemCondition.parseItem(v.trim()).map(e -> new UsingItemCondition(Optional.of(e), c.minTicks())).orElse(c)),
                 new Field<>("held for at least (ticks)", Field.Kind.INT, List.of(), c -> String.valueOf(c.minTicks()),
-                        (c, v) -> new UsingItemCondition(c.item(), Math.max(1, Parse.intOr(v, c.minTicks()))))));
+                        (c, v) -> new UsingItemCondition(c.item(), clamp(Parse.intOr(v, c.minTicks()), 1, 72000)))));
         // Instant uses (eye of ender, snowball) never enter the held-right-click state; this one reads
         // the vanilla "items used" statistic instead, which such items award the moment the use lands.
         condition(ConditionTypes.ITEM_USED, "used items (thrown / eaten / fired)", () -> new ItemUsedCondition(
@@ -442,13 +442,13 @@ public final class Forms {
                         (c, v) -> new KeyCondition(v.trim(), c.heldTicks())),
                 new Field<>("held for at least (ticks, 1 = a press)", Field.Kind.INT, List.of(),
                         c -> String.valueOf(c.heldTicks()),
-                        (c, v) -> new KeyCondition(c.key(), Math.max(1, Parse.intOr(v, c.heldTicks()))))));
+                        (c, v) -> new KeyCondition(c.key(), clamp(Parse.intOr(v, c.heldTicks()), 1, 72000)))));
         condition(ConditionTypes.PART_SHOWN, "screen part shown (client)", () -> new net.ledok.npcsld.dialog.condition.PartShownCondition(
                         net.ledok.vectorlib.client.presentation.Spotlight.parts().stream().findFirst()
                                 .map(net.ledok.vectorlib.client.presentation.Spotlight.Part::id).orElse("mymod:screen/part")), Form.of(
                 new Field<>("screen part (a mod's named part)", Field.Kind.RESOURCE, List.of("@ui_parts"),
                         net.ledok.npcsld.dialog.condition.PartShownCondition::part,
-                        (c, v) -> new net.ledok.npcsld.dialog.condition.PartShownCondition(v.trim()))));
+                        (c, v) -> v.isBlank() ? c : new net.ledok.npcsld.dialog.condition.PartShownCondition(v.trim()))));
         condition(ConditionTypes.SCREEN_OPEN, "screen open (client)", () -> new ScreenOpenCondition("inventory"), Form.of(
                 new Field<>("screen (empty = any screen at all)", Field.Kind.RESOURCE, List.of("@screens"),
                         ScreenOpenCondition::screen, (c, v) -> new ScreenOpenCondition(v.trim()))));
@@ -477,11 +477,14 @@ public final class Forms {
                                         .map(e -> new DamageDealtCondition(Optional.of(e), c.hp())).orElse(c)),
                 new Field<>("hp (1 heart = 2), counted after armor from when the wait starts", Field.Kind.INT, List.of(),
                         c -> String.valueOf(c.hp()),
-                        (c, v) -> new DamageDealtCondition(c.entity(), Math.max(1, Parse.intOr(v, c.hp()))))));
+                        (c, v) -> new DamageDealtCondition(c.entity(), clamp(Parse.intOr(v, c.hp()), 1, 100_000_000)))));
         action(ActionTypes.CLOSE_SCREEN, "close open screen", CloseScreenAction::new, Form.of());
     }
 
-    private static int clamp24k(int v) { return Math.max(0, Math.min(23999, v)); }
+    private static int clamp24k(int v) { return clamp(v, 0, 23999); }
+
+    /** A number the dialog's codec doesn't take can't be saved. */
+    private static int clamp(int v, int min, int max) { return Math.max(min, Math.min(max, v)); }
 
     private static String num(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
 
@@ -592,7 +595,7 @@ public final class Forms {
                 new Field<>("must match item data (components)", Field.Kind.BOOL, List.of(), c -> String.valueOf(c.matchData()),
                         (c, v) -> new StashCondition(c.at(), c.item(), c.count(), Boolean.parseBoolean(v), c.data(), c.seconds())),
                 new Field<>("data (picker fills it; JSON patch)", Field.Kind.JSON, List.of(), c -> c.data().map(Forms::patchToJson).orElse(""),
-                        (c, v) -> new StashCondition(c.at(), c.item(), c.count(), c.matchData(), patchFromJson(v), c.seconds())),
+                        (c, v) -> new StashCondition(c.at(), c.item(), c.count(), c.matchData(), patchOr(v, c.data()), c.seconds())),
                 target("where", false, c -> Optional.of(c.at()), (c, v) -> new StashCondition(v.orElse(c.at()), c.item(), c.count(), c.matchData(), c.data(), c.seconds()))));
         condition(ConditionTypes.EVENT, "something you announce (quests)", () -> new EventCondition("event", 1), Form.of(
                 new Field<>("its name (told by the action 'announce', /npcs_ld quests event, or a mod)", Field.Kind.TEXT, List.of(), EventCondition::event,
@@ -662,6 +665,19 @@ public final class Forms {
         if (json.isBlank()) return Optional.empty();
         return fromJson(net.minecraft.core.component.DataComponentPatch.CODEC, json)
                 .filter(p -> !p.isEmpty());
+    }
+
+    /** What is typed into an item data field: {@code before} stays until it can be read, an empty field takes the data away. */
+    public static Optional<net.minecraft.core.component.DataComponentPatch> patchOr(String json, Optional<net.minecraft.core.component.DataComponentPatch> before) {
+        if (json.isBlank()) return Optional.empty();
+        var patch = fromJson(net.minecraft.core.component.DataComponentPatch.CODEC, json);
+        return patch.isPresent() ? patch.filter(p -> !p.isEmpty()) : before;
+    }
+
+    /** Whether a JSON field takes this text over: one that can't be read leaves even an empty field empty. */
+    static <T> boolean readable(Field<T> field, T value, String json) {
+        if (json.isBlank() || json.trim().equals("{}")) return true;
+        return !field.get().apply(field.set().apply(field.set().apply(value, ""), json)).isBlank();
     }
 
     /**

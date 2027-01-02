@@ -1,13 +1,16 @@
 package net.ledok.npcsld.client.editor;
 
 import net.ledok.npcsld.util.Codecs;
+import net.ledok.npcsld.util.LocalFiles;
 import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.client.dialog.DialogPresentation;
 import net.ledok.npcsld.client.dialog.DialogStyle;
 import net.ledok.npcsld.client.dialog.DialogStyles;
 import net.ledok.npcsld.network.DialogPayloads;
 import net.ledok.vectorlib.client.canvas.Anchor;
+import net.ledok.vectorlib.client.canvas.CanvasGroup;
 import net.ledok.vectorlib.client.canvas.Shapes;
+import net.ledok.vectorlib.client.canvas.Stroke;
 import net.ledok.vectorlib.client.canvas.TextNode;
 import net.ledok.vectorlib.client.canvas.VectorCanvas;
 import net.ledok.vectorlib.client.canvas.widget.Button;
@@ -30,6 +33,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -71,6 +75,10 @@ public final class StyleEditorScreen extends CanvasScreen {
     private boolean lockRatio;
     private double ratio = 0.5; // height / width
     private String saveName = "";
+    /** The style without changes: as it was begun from, or saved last. */
+    private DialogStyle unchanged;
+    /** The name the author may write over: saved here already, or asked about. */
+    private String ownName = "";
 
     private DialogPresentation preview;
     private boolean dragging;
@@ -108,6 +116,7 @@ public final class StyleEditorScreen extends CanvasScreen {
         panelMinHeight = base.minHeight();
         ratio = panelMinHeight / panelWidth;
         dim = base.dimBackground();
+        unchanged = working();
         refreshPreview();
     }
 
@@ -319,8 +328,17 @@ public final class StyleEditorScreen extends CanvasScreen {
     private void save() {
         String name = saveName.trim();
         if (name.isEmpty()) { status.color(0xFFFF8080).text("give it a name first"); return; }
+        String file = DialogStyles.localName(name);
         try {
-            ResourceLocation id = DialogStyles.get().saveLocal(name, working());
+            if (!file.equals(ownName) && Files.exists(LocalFiles.file(DialogStyles.localDir(), file))) {
+                ownName = file;
+                status.color(0xFFFF8080).text("There is one called " + file + ". Save once more to replace it.");
+                return;
+            }
+            DialogStyle style = working();
+            ResourceLocation id = DialogStyles.get().saveLocal(name, style);
+            ownName = file;
+            unchanged = style;
             status.color(0xFF80E080).text("saved as " + id + " — pick it in the NPC's style dropdown");
             NpcsLd.LOGGER.info("Saved dialog style {} to {}", id, DialogStyles.localDir());
         } catch (IOException | RuntimeException e) {
@@ -411,6 +429,18 @@ public final class StyleEditorScreen extends CanvasScreen {
 
     @Override
     public void onClose() {
+        if (working().equals(unchanged)) { back(); return; }
+        float w = COL - 12, h = 62; // the canvas is no wider than the column
+        CanvasGroup popup = new CanvasGroup();
+        popup.at(6, (height - h) / 2);
+        popup.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(Stroke.of(0xFF55606E, 1)));
+        popup.add(TextNode.of("This style is not saved.").at(8, 10).maxWidth((int) (w - 16)));
+        popup.add(Button.of(100, "Close anyway", this::back).size(100, 16)).at(8, h - 24);
+        popup.add(Button.of(70, "Cancel", canvas::closePopups).size(70, 16)).at(w - 78, h - 24);
+        canvas.showPopup(null, popup);
+    }
+
+    private void back() {
         Minecraft.getInstance().setScreen(parent);
         if (onReturn != null) onReturn.run();
     }

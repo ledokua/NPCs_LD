@@ -1,5 +1,6 @@
 package net.ledok.npcsld.client.editor;
 
+import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.dialog.DialogGraph;
 import net.ledok.npcsld.dialog.DialogManager;
 import net.ledok.npcsld.dialog.GraphValidator;
@@ -46,11 +47,33 @@ public final class GraphEditorScreen extends CanvasScreen {
         try {
             graph = DialogManager.fromJson(payload.graphJson());
         } catch (Exception e) {
-            graph = DialogGraph.builder().build();
+            unreadable(payload.dialogId(), e);
+            return;
         }
         PlaceholderLine.opened(payload.dialogId(), graph);
-        Minecraft.getInstance().setScreen(new GraphEditorScreen(new EditorModel(payload.dialogId(), graph), payload.npcEntityId()));
-        if (current != null) { current.savedId = payload.dialogId(); current.savedVersion = payload.version(); }
+        GraphEditorScreen screen = new GraphEditorScreen(new EditorModel(payload.dialogId(), graph), payload.npcEntityId());
+        screen.savedId = payload.dialogId();
+        screen.savedVersion = payload.version();
+        screen.offer = true;
+        Minecraft.getInstance().setScreen(screen);
+    }
+
+    /** An empty editor under the dialog's name would be saved over it: say what is wrong instead. */
+    private static void unreadable(ResourceLocation id, Exception e) {
+        NpcsLd.LOGGER.error("Can't open dialog {} in the editor", id, e);
+        QuestLibrary.takeFocus(id);
+        QuestLibrary.takeInsert(id);
+        Minecraft mc = Minecraft.getInstance();
+        Component text = Component.translatable("npcs_ld.editor.unreadable", id.toString(), reason(e));
+        if (mc.screen instanceof GraphEditorScreen g) { g.letGo = false; g.say(false, text); } // the chat is hidden behind these two
+        if (mc.screen instanceof QuestStudioScreen q) q.say(false, text);
+        if (mc.player != null) mc.player.displayClientMessage(text.copy().withStyle(net.minecraft.ChatFormatting.RED), false);
+    }
+
+    /** An exception's message, short enough to be read; a codec's repeats all of the input. */
+    static String reason(Exception e) {
+        String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        return m.length() <= 200 ? m : m.substring(0, 200) + "…";
     }
 
     public GraphEditorScreen(EditorModel model, int npcEntityId) {
@@ -119,6 +142,7 @@ public final class GraphEditorScreen extends CanvasScreen {
         insert = QuestLibrary.takeInsert(model.id()).orElse(null);
         refreshStatus();
         layoutPanels();
+        model.onChange(() -> letGo = false);
     }
 
     /** Where to look once the screen has its size. */
@@ -258,6 +282,15 @@ public final class GraphEditorScreen extends CanvasScreen {
         crumbs.at(titleX() + title.width(), 0);
         layoutStatus();
         layoutPanels();
+        if (kept != null) { EditorDrafts.drop(kept); kept = null; } // back from the item picker, the style editor…
+        letGo = false;
+        EditorDrafts.Draft left = offer ? EditorDrafts.get(server, model.id()) : null;
+        offer = false;
+        if (left != null) offerDraft(left);
+        else arrive();
+    }
+
+    private void arrive() {
         if (focus != null) {
             QuestLibrary.Place at = focus;
             focus = null;
@@ -305,7 +338,7 @@ public final class GraphEditorScreen extends CanvasScreen {
         view.resize(viewW, height - TOOLBAR);
         inspector.size(INSPECTOR, height - TOOLBAR);
         inspector.at(width - INSPECTOR, TOOLBAR);
-        status.maxWidth((int) ((viewW - 12) / 0.8f));
+        status.maxWidth((int) (viewW - 12));
     }
 
     // ---------------------------------------------------------------- menus
@@ -401,15 +434,17 @@ public final class GraphEditorScreen extends CanvasScreen {
         field.size(w - 16, 16);
         popup.add(field).at(8, 24);
         popup.add(TextNode.of("§7One file in the world's preset folder; spawn it with /npcs_ld npc spawn preset.")
-                .at(8, 44).scale(0.75f).maxWidth((int) ((w - 16) / 0.75f)));
+                .at(8, 44).scale(0.75f).maxWidth((int) (w - 16)));
         Runnable confirm = () -> {
             String name = field.text().trim();
             if (name.isEmpty()) return;
             canvas.closePopups();
             if (blockedByErrors()) return;
+            String json = written();
+            if (json == null) return;
             status.text("§7saving preset…");
-            DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.SaveNpcPreset(
-                    npcEntityId, model.id(), DialogManager.toJson(model.root()), name));
+            SENT.add(new Sent(this, model.id(), model.root(), true));
+            DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.SaveNpcPreset(npcEntityId, model.id(), json, name));
         };
         field.onSubmit(confirm);
         popup.add(Button.of(80, "Save", confirm).size(80, 16)).at(w - 172, h - 24);
@@ -421,6 +456,7 @@ public final class GraphEditorScreen extends CanvasScreen {
     private void requestLoad(ResourceLocation id) {
         canvas.closePopups();
         loadList = null;
+        letGo(); // the window said that they will be lost
         status.text("§7loading " + id + "…");
         DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.RequestOpen(id, npcEntityId));
     }
@@ -482,7 +518,7 @@ public final class GraphEditorScreen extends CanvasScreen {
                 s.waypointGridX, v -> { s.waypointGridX = v; s.save(); },
                 s.waypointGridY, v -> { s.waypointGridY = v; s.save(); });
         popup.add(TextNode.of("Snapping is live while dragging; 'apply' snaps what is already placed.")
-                .at(8, 158).color(0xFF909090).scale(0.75f).maxWidth((int) ((w - 16) / 0.75f)));
+                .at(8, 158).color(0xFF909090).scale(0.75f).maxWidth((int) (w - 16)));
         popup.add(Button.of(80, "Done", canvas::closePopups).size(80, 16)).at(w - 88, h - 24);
         canvas.showPopup(null, popup);
     }
@@ -532,7 +568,7 @@ public final class GraphEditorScreen extends CanvasScreen {
         popup.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(net.ledok.vectorlib.client.canvas.Stroke.of(0xFF55606E, 1)));
         popup.add(TextNode.of("Graph settings").at(8, 8).color(0xFF7DF9FF).shadow(true));
         popup.add(Button.of(16, "✕", canvas::closePopups).size(16, 16)).at(w - 22, 6);
-        popup.add(TextNode.of("id  §7" + model.id() + "  (change with File ▸ Save as)").at(8, 24).color(0xFFB0B0B0).scale(0.8f).maxWidth((int) ((w - 16) / 0.8f)));
+        popup.add(TextNode.of("id  §7" + model.id() + "  (change with File ▸ Save as)").at(8, 24).color(0xFFB0B0B0).scale(0.8f).maxWidth((int) (w - 16)));
         popup.add(TextNode.of("title").at(8, 40).color(0xFFB0B0B0).scale(0.8f));
         Object titleKey = new Object(), commentKey = new Object();
         TextField t = new TextField(w - 16, model.graph().title().orElse(""), s -> model.edit(model.graph().withTitle(s.isBlank() ? null : s), titleKey));
@@ -552,20 +588,43 @@ public final class GraphEditorScreen extends CanvasScreen {
     // ---------------------------------------------------------------- saving
 
     private void save() {
-        if (!isWritable(model.id())) { saveAs(); return; }
+        if (isWritable(model.id())) save(model.id());
+        else saveAs();
+    }
+
+    private void save(ResourceLocation id) {
         if (blockedByErrors()) return;
-        save(model.id().equals(savedId) ? savedVersion : 0);
+        save(id, id.equals(savedId) ? savedVersion : 0);
     }
 
     /** @param version what the dialog that is to be replaced is like; 0 when there is none */
-    private void save(int version) {
-        saving = true;
-        DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.Save(model.id(), DialogManager.toJson(model.root()), npcEntityId, version));
-        status.text("§7saving " + model.id() + "…");
+    private void save(ResourceLocation id, int version) {
+        String json = written();
+        if (json == null) return;
+        SENT.add(new Sent(this, id, model.root(), false));
+        DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.Save(id, json, npcEntityId, version));
+        status.text("§7saving " + id + "…");
     }
 
-    /** The answer awaited is to a save of the dialog, not of a preset. */
-    private boolean saving;
+    /** The dialog as JSON; null, with the reason in the status line, when a value in it is one that can't be written. */
+    private @Nullable String written() {
+        try {
+            return DialogManager.toJson(model.root());
+        } catch (RuntimeException e) {
+            NpcsLd.LOGGER.warn("Dialog {} can't be written", model.id(), e);
+            say(false, Component.literal("not saved: " + reason(e)));
+            return null;
+        }
+    }
+
+    /** A save on its way, of a dialog or (then the dialog itself stays unsaved) of a preset. */
+    private record Sent(GraphEditorScreen from, ResourceLocation id, DialogGraph root, boolean preset) {}
+
+    /** The server answers them in this order; the screen may be hidden behind another by then. */
+    private static final java.util.Deque<Sent> SENT = new java.util.ArrayDeque<>();
+
+    /** The connection is gone, and with it the answers. */
+    public static void onDisconnected() { SENT.clear(); }
 
     /** Somebody else's work would be lost: the author's word is needed for it. */
     private void askOverwrite(EditorPayloads.SaveResult there) {
@@ -576,7 +635,7 @@ public final class GraphEditorScreen extends CanvasScreen {
         popup.add(TextNode.of(there.dialogId().equals(savedId)
                 ? "Somebody else changed " + there.dialogId() + " since you opened it. Saving now puts yours in its place, and theirs is lost."
                 : "There is a dialog called " + there.dialogId() + " already. Saving puts yours in its place.").at(8, 10).maxWidth((int) (w - 16)));
-        popup.add(Button.of(100, "Overwrite", () -> { canvas.closePopups(); save(there.version()); }).size(100, 16)).at(w - 192, h - 24);
+        popup.add(Button.of(100, "Overwrite", () -> { canvas.closePopups(); save(there.dialogId(), there.version()); }).size(100, 16)).at(w - 192, h - 24);
         popup.add(Button.of(80, "Cancel", canvas::closePopups).size(80, 16)).at(w - 88, h - 24);
         canvas.showPopup(null, popup);
     }
@@ -600,8 +659,7 @@ public final class GraphEditorScreen extends CanvasScreen {
             ResourceLocation id = ResourceLocation.tryParse(field.text().trim());
             if (id == null || !isWritable(id)) { status.text("§cinvalid id: use world:<path> or config:<path>"); return; }
             canvas.closePopups();
-            model.id(id);
-            save();
+            save(id);
         };
         field.onSubmit(confirm);
         popup.add(Button.of(80, "Save", confirm).size(80, 16)).at(w - 172, 50);
@@ -620,13 +678,27 @@ public final class GraphEditorScreen extends CanvasScreen {
     }
 
     public static void onSaveResult(EditorPayloads.SaveResult result) {
-        if (current == null || Minecraft.getInstance().screen != current) return;
-        if (current.saving && result.ok()) { current.savedId = result.dialogId(); current.savedVersion = result.version(); }
-        current.saving = false;
-        if (result.changed() && result.dialogId().equals(current.model.id())) current.askOverwrite(result);
-        if (result.ok()) { current.model.markSaved(); current.status.text("§a" + result.message()); }
-        else current.status.text("§c" + result.message());
-        current.statusHold = System.currentTimeMillis() + 4000;
+        if (SENT.stream().noneMatch(s -> s.id().equals(result.dialogId()))) return;
+        Sent sent = SENT.poll();
+        while (!sent.id().equals(result.dialogId())) sent = SENT.poll(); // one that never got its answer
+        sent.from().answered(sent, result);
+    }
+
+    private void answered(Sent sent, EditorPayloads.SaveResult result) {
+        if (!sent.preset()) {
+            if (result.ok()) {
+                savedId = result.dialogId();
+                savedVersion = result.version();
+                if (!savedId.equals(model.id())) model.id(savedId);
+                model.markSaved(sent.root());
+                if (kept != null) { // the screen is away: what it left behind is saved now, or begins from here
+                    EditorDrafts.drop(kept);
+                    kept = null;
+                    if (model.isDirty()) keepDraft();
+                }
+            } else if (result.changed()) askOverwrite(result);
+        }
+        say(result.ok(), Component.literal(result.message()));
     }
 
     private long statusHold;
@@ -779,9 +851,73 @@ public final class GraphEditorScreen extends CanvasScreen {
         return false;
     }
 
+    // ---------------------------------------------------------------- leaving with unsaved changes
+
+    /** Where this dialog is from; asked at the beginning, as the connection may be what goes away. */
+    private final String server = EditorDrafts.server();
+    /** Just opened: unsaved work on this dialog from before is still to be offered. */
+    private boolean offer;
+    /** What this screen left behind when it went away. */
+    private EditorDrafts.@Nullable Draft kept;
+    /** The author was told that the changes will be lost, and made no other since. */
+    private boolean letGo;
+
+    void letGo() {
+        letGo = true;
+        if (kept != null) { EditorDrafts.drop(kept); kept = null; }
+    }
+
+    private void keepDraft() {
+        kept = EditorDrafts.Draft.of(model.root(), savedId, savedVersion);
+        EditorDrafts.keep(server, model.id(), kept);
+    }
+
+    private void offerDraft(EditorDrafts.Draft draft) {
+        // Looking elsewhere waits for the answer, which may change what there is to see.
+        QuestLibrary.Place at = focus;
+        String quest = insert;
+        focus = null;
+        insert = null;
+        Runnable then = () -> { focus = at; insert = quest; arrive(); };
+        ask(model.id() + " was left with unsaved changes. Continue with your unsaved changes?", "Continue", () -> {
+            EditorDrafts.drop(draft);
+            savedId = draft.savedId();
+            savedVersion = draft.savedVersion();
+            model.exitTo(0);
+            model.editRoot(draft.read());
+            then.run();
+        }, "Discard", () -> {
+            EditorDrafts.drop(draft);
+            then.run();
+        });
+    }
+
+    private void ask(String text, String yes, Runnable onYes, String no, Runnable onNo) {
+        float w = Math.min(280, width - 20), h = 78;
+        var popup = new net.ledok.vectorlib.client.canvas.CanvasGroup();
+        popup.at((width - w) / 2, (height - h) / 2);
+        popup.add(Shapes.roundRect(0, 0, w, h, 4).fill(0xF8262B33).stroke(net.ledok.vectorlib.client.canvas.Stroke.of(0xFF55606E, 1)));
+        popup.add(TextNode.of(text).at(8, 10).maxWidth((int) (w - 16)));
+        popup.add(Button.of(100, yes, () -> { canvas.closePopups(); onYes.run(); }).size(100, 16)).at(w - 192, h - 24);
+        popup.add(Button.of(80, no, () -> { canvas.closePopups(); onNo.run(); }).size(80, 16)).at(w - 88, h - 24);
+        canvas.showPopup(null, popup);
+    }
+
+    @Override
+    public void onClose() {
+        if (model.isDirty()) ask("The changes in " + model.id() + " are not saved.", "Close anyway", this::close, "Cancel", () -> {});
+        else close();
+    }
+
+    private void close() {
+        letGo();
+        super.onClose();
+    }
+
     @Override
     public void removed() {
         if (current == this) current = null;
+        if (model.isDirty() && !letGo) keepDraft();
         super.removed();
     }
 

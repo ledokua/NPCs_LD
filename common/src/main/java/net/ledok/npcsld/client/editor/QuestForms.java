@@ -59,7 +59,8 @@ final class QuestForms {
         f.resource("quest", n.quest(), List.of("@quests"), s -> edit.accept(x -> ((QuestNode) x).withQuest(s.trim())));
         if (n instanceof QuestStartNode) {
             f.note("The quest is every node that names it, in any dialog. A player's place in it is the flag of the same name.");
-            f.button("Rename the quest in this dialog…", () -> QuestTemplatePopup.askId(f.canvas(), "Rename " + n.quest(), n.quest(), "Rename",
+            f.button("Rename the quest in this dialog…", () -> QuestTemplatePopup.askId(f.canvas(), "Rename " + n.quest(),
+                    "To the server this is a new quest: whoever has the old one under way loses it, and whoever completed it can take it again.", n.quest(), "Rename",
                     id -> rename.accept(n.quest(), id)));
         } else if (!QuestLibrary.quests().containsKey(n.quest()) && GraphEditorScreen.openQuestNodes().stream()
                 .noneMatch(q -> q instanceof QuestStartNode && q.quest().equals(n.quest()))) {
@@ -98,11 +99,11 @@ final class QuestForms {
         stage(() -> ((QuestStartNode) node.get()).stage(), change -> edit.accept(x -> ((QuestStartNode) x).withStage(change.apply(((QuestStartNode) x).stage()))));
 
         f.heading("Who may take it");
-        f.ids("after these quests are completed", n.rules().after(), List.of("@quests"), v -> rules(r -> r.withAfter(v)));
+        f.ids("after these quests were completed (once is enough)", n.rules().after(), List.of("@quests"), v -> rules(r -> r.withAfter(v)));
         f.label("and only while");
         f.conditions(nodeId, () -> ((QuestStartNode) node.get()).rules().requires(), (v, key) -> f.edit(key, () -> rules(r -> r.withRequires(v))));
         f.ids("cannot go together with", n.rules().closes(), List.of("@quests"), v -> rules(r -> r.withCloses(v)));
-        if (!n.rules().closes().isEmpty()) f.note("Taking one fails the other if it is under way, and closes it.");
+        if (!n.rules().closes().isEmpty()) f.note("Taking one fails the other if it is under way, and the answer says so beforehand. There is no way back while this one is under way or completed.");
 
         f.heading("Rules");
         f.duration("time to finish it, 0 = no hurry", n.rules().timeLimit(), v -> rules(r -> r.withTimeLimit(v)));

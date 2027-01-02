@@ -47,7 +47,7 @@ public final class EditorServer {
         try {
             net.ledok.npcsld.dialog.ServerLang.get().putLocal("en_us", key, payload.value());
             player.sendSystemMessage(Component.translatable("npcs_ld.editor.extracted", key).withStyle(ChatFormatting.GREEN));
-        } catch (java.io.IOException e) {
+        } catch (java.io.IOException | RuntimeException e) { // the file is there, but it is not JSON
             player.sendSystemMessage(Component.translatable("npcs_ld.editor.extract_failed", e.getMessage()).withStyle(ChatFormatting.RED));
         }
     }
@@ -187,18 +187,18 @@ public final class EditorServer {
         }
         String blocked = errorSummary(graph);
         if (blocked != null) { reply(player, id, false, "not saved: " + blocked); return; }
+        String extra = DialogManager.get().isDamaged(id) ? " · the file could not be read completely before, a copy of it is kept beside it" : "";
         try {
             DialogManager.get().saveLocal(id, graph);
-        } catch (java.io.IOException e) {
+        } catch (java.io.IOException | RuntimeException e) {
             reply(player, id, false, "write failed: " + e.getMessage());
             return;
         }
         // Re-point the NPC that opened the editor if the graph was saved under a new id.
         Entity npc = payload.npcEntityId() >= 0 ? player.serverLevel().getEntity(payload.npcEntityId()) : null;
-        String extra = "";
         if (npc instanceof NpcEntity n && !n.data().dialog().map(id::equals).orElse(false)) {
             n.update(d -> d.withDialog(java.util.Optional.of(id)));
-            extra = " · NPC now uses it";
+            extra += " · NPC now uses it";
         }
         reply(player, id, true, "saved " + id + " (" + graph.nodes().size() + " nodes)" + extra);
     }
@@ -214,6 +214,8 @@ public final class EditorServer {
     }
 
     private static void reply(ServerPlayer player, ResourceLocation id, boolean ok, String msg) {
-        DialogNetwork.INSTANCE.sendToPlayer(player, new EditorPayloads.SaveResult(id, ok, msg, DialogManager.get().version(id), false));
+        // Versions are for those who can save; anybody can send the packet that gets this answer.
+        int version = player.hasPermissions(2) ? DialogManager.get().version(id) : 0;
+        DialogNetwork.INSTANCE.sendToPlayer(player, new EditorPayloads.SaveResult(id, ok, msg, version, false));
     }
 }

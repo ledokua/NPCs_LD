@@ -54,6 +54,10 @@ public final class Inspector extends Widget {
     private final Stack stack = Stack.vertical().spacing(4).padding(6);
     private boolean applying;
 
+    /** The unit chosen for the Wait node at this path; another node gets the one that fits its length. */
+    private WaitUnit waitUnit;
+    private String waitUnitOf;
+
     /** What is shown. */
     private String nodeId;        // selected node, or null
     private boolean entries;      // entry-edge mode
@@ -67,7 +71,7 @@ public final class Inspector extends Widget {
         rebuildContent();
     }
 
-    public void showNode(String id) { nodeId = id; entries = false; rebuildContent(); }
+    public void showNode(String id) { if (!id.equals(nodeId)) waitUnitOf = null; nodeId = id; entries = false; rebuildContent(); }
     public void showEntries() { nodeId = null; entries = true; rebuildContent(); }
     public void showNothing() { if (nodeId == null && !entries) return; nodeId = null; entries = false; rebuildContent(); }
 
@@ -221,16 +225,16 @@ public final class Inspector extends Widget {
             Component value = current.get();
             String raw = MarkdownText.serialize(value).orElseGet(() -> MarkdownText.escape(value.getString())).trim();
             if (raw.isEmpty() || raw.matches("\\{t:[^}]+}")) return; // nothing to extract, or already a key
-            String key = langKey(label);
+            String key = langKey(model.id(), model.path(), nodeId, label);
             net.ledok.npcsld.network.DialogNetwork.INSTANCE.sendToServer(
                     new net.ledok.npcsld.network.EditorPayloads.ExtractLang(key, raw));
             applyingEditor(Component.literal("{t:" + key + "}"), onChange);
         });
     }
 
-    /** {@code <dialog ns>.<dialog path>.<node id>}, sanitized to lang-key characters. */
-    private String langKey(String label) {
-        String base = model.id().getNamespace() + "." + model.id().getPath() + "." + nodeId
+    /** {@code <dialog ns>.<dialog path>.<groups>.<node id>}, sanitized to lang-key characters. Ids repeat from one group to the next. */
+    static String langKey(ResourceLocation dialog, List<String> groups, String nodeId, String label) {
+        String base = dialog.getNamespace() + "." + dialog.getPath() + "." + String.join(".", groups) + "." + nodeId
                 + (label.equals("text") ? "" : "." + label);
         return base.replaceAll("[^A-Za-z0-9_.]", ".").replaceAll("\\.{2,}", ".");
     }
@@ -252,6 +256,12 @@ public final class Inspector extends Widget {
         });
         note("press Enter to rename (edges follow)");
         text("comment", n.comment().orElse(""), s -> applyNode(x -> withComment(x, s)));
+    }
+
+    private static String waitNote(int ticks, boolean cut) {
+        return (cut ? "§cA wait is at most " + WaitUnit.MAX + " ticks (1 hour); for longer, put several in a row.§r " : "")
+                + ticks + " ticks (~" + String.format(java.util.Locale.ROOT, "%.1f", ticks / 20f)
+                + "s). In a conversation the pause runs server-side; in an ambient dialog it paces the bubbles.";
     }
 
     private static GraphNode withComment(GraphNode n, String c) {
@@ -411,7 +421,7 @@ public final class Inspector extends Widget {
             case net.ledok.npcsld.dialog.node.PassiveEntryNode p -> {
                 number("restart delay in ticks (only when the chain ends)", String.valueOf(p.restartDelay()),
                         s2 -> applyNode(x -> ((net.ledok.npcsld.dialog.node.PassiveEntryNode) x)
-                                .withRestartDelay(Math.max(1, Parse.intOr(s2, p.restartDelay())))));
+                                .withRestartDelay(Math.max(1, Math.min(72000, Parse.intOr(s2, p.restartDelay()))))));
                 note("Where the NPC's idle loop starts — it walks from here on its own, with no player. "
                         + "A dialog with a passive entry is its own ambient dialog: leave the NPC's ambient id empty. "
                         + "The restart delay is only the pause after the chain runs off its last wire; a chain that "
@@ -420,23 +430,21 @@ public final class Inspector extends Widget {
             }
             case net.ledok.npcsld.dialog.node.WaitNode w -> {
                 // Stored in ticks; the dropdown only changes the unit the number is typed in.
-                long[] factors = { 1, 20, 1200, 72000, 1728000 };
-                List<String> units = List.of("ticks", "seconds", "minutes", "hours", "days");
-                int guess = 0;
-                for (int u = factors.length - 1; u > 0; u--) {
-                    if (w.ticks() % factors[u] == 0 && w.ticks() / factors[u] >= 1) { guess = u; break; }
-                }
-                int[] unit = { guess };
-                double shown = w.ticks() / (double) factors[guess];
-                number("wait for", shown == Math.rint(shown) ? String.valueOf((long) shown) : String.valueOf(shown),
-                        s2 -> applyNode(x -> ((net.ledok.npcsld.dialog.node.WaitNode) x)
-                                .withTicks((int) Math.max(1, Math.round(Parse.doubleOr(s2, shown) * factors[unit[0]])))));
-                dropdown("unit", units, units.get(guess), u -> u, u -> {
-                    unit[0] = units.indexOf(u);
+                String here = model.pathString() + "/" + n.id();
+                WaitUnit unit = here.equals(waitUnitOf) ? waitUnit : WaitUnit.of(w.ticks());
+                TextNode about = TextNode.of(waitNote(w.ticks(), false)).color(0xFF909090).scale(0.75f).maxWidth((int) inner());
+                number("wait for", unit.show(w.ticks()), s2 -> {
+                    int ticks = unit.ticks(s2, w.ticks());
+                    applyNode(x -> ((net.ledok.npcsld.dialog.node.WaitNode) x).withTicks(ticks));
+                    about.text(waitNote(ticks, unit.tooLong(s2)));
+                    stack.layout();
+                });
+                dropdown("unit", List.of(WaitUnit.values()), unit, WaitUnit::label, u -> {
+                    waitUnit = u;
+                    waitUnitOf = here;
                     rebuildContent();
                 });
-                note(w.ticks() + " ticks (~" + String.format(java.util.Locale.ROOT, "%.1f", w.ticks() / 20f)
-                        + "s). In a conversation the pause runs server-side; in an ambient dialog it paces the bubbles.");
+                stack.item(about);
             }
             case net.ledok.npcsld.dialog.node.WaitForNode wf -> {
                 List<Condition> conds = wf.conditions();
@@ -703,7 +711,7 @@ public final class Inspector extends Widget {
                             || value instanceof Action a2 && Forms.supportsTags(a2.type());
                     itemField(f.label(), f.get().apply(value), set, stackApplier(current, onChange), taggable);
                 }
-                case JSON -> jsonField(f.label(), f.get().apply(value), set);
+                case JSON -> jsonField(f.label(), f.get().apply(value), set, s -> Forms.readable(f, cur.apply(null), s));
                 case TARGET -> questFields().target(f.label(), Forms.fromJson(net.ledok.npcsld.quest.QuestTarget.CODEC, f.get().apply(value)),
                         f.options().contains("optional"),
                         t -> set.accept(t.map(x -> Forms.toJson(net.ledok.npcsld.quest.QuestTarget.CODEC, x)).orElse("")));
@@ -824,16 +832,17 @@ public final class Inspector extends Widget {
     }
 
     /** A JSON-ish value: the inline field plus ✎ opening a big multi-line editor. */
-    private void jsonField(String label, String value, Consumer<String> set) {
-        label(label);
+    private void jsonField(String label, String value, Consumer<String> set, java.util.function.Predicate<String> readable) {
+        TextNode name = FormFields.label(stack, label);
+        Consumer<String> put = s -> { set.accept(s); name.color(readable.test(s) ? FormFields.LABEL : FormFields.WRONG); };
         Stack row = Stack.horizontal().spacing(2);
-        TextField f = new TextField(inner() - 18, value, set);
+        TextField f = new TextField(inner() - 18, value, put);
         f.size(inner() - 18, 16);
         row.item(f);
         Button edit = Button.of(16, "✎", null);
         edit.onClick(() -> {
             VectorCanvas c = canvas();
-            if (c != null) JsonTextEditor.open(c, label, f.text(), s -> { f.text(s); set.accept(s); });
+            if (c != null) JsonTextEditor.open(c, label, f.text(), s -> { f.text(s); put.accept(s); });
         });
         edit.size(16, 16);
         row.item(edit);

@@ -15,8 +15,6 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -87,6 +85,9 @@ public final class DialogStyles extends SimpleJsonResourceReloadListener {
                 .resultOrPartial(err -> NpcsLd.LOGGER.error("Bad dialog style {}: {}", id, err));
     }
 
+    /** The name {@link #saveLocal} keeps a style under: different ones can come to the same file. */
+    public static String localName(String name) { return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_./-]", "_"); }
+
     /**
      * Write a style to the config folder and pick it up at once. The file holds the whole resolved style,
      * not a diff against its base, so it also works dropped into a resource pack as-is.
@@ -94,11 +95,10 @@ public final class DialogStyles extends SimpleJsonResourceReloadListener {
      * @return the id it is now known by.
      */
     public ResourceLocation saveLocal(String name, DialogStyle style) throws IOException {
-        String safe = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_./-]", "_");
+        String safe = localName(name);
         Path file = net.ledok.npcsld.util.LocalFiles.file(localDir(), safe);
-        Files.createDirectories(file.getParent());
         JsonElement json = DialogStyle.CODEC.encodeStart(JsonOps.INSTANCE, style).getOrThrow();
-        Files.writeString(file, DialogManager.GSON.toJson(json), StandardCharsets.UTF_8);
+        net.ledok.npcsld.util.LocalFiles.write(file, DialogManager.GSON.toJson(json));
         reloadLocal();
         return ResourceLocation.fromNamespaceAndPath(LOCAL_NAMESPACE, safe);
     }

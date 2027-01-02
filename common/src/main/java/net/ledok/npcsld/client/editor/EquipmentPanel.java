@@ -1,6 +1,5 @@
 package net.ledok.npcsld.client.editor;
 
-import net.ledok.npcsld.dialog.DialogManager;
 import net.ledok.npcsld.network.DialogNetwork;
 import net.ledok.npcsld.network.EditorPayloads;
 import net.ledok.npcsld.npc.NpcData;
@@ -29,6 +28,7 @@ public final class EquipmentPanel extends Widget {
     private static final float SLOT = 20, CELL = 20;
 
     private @Nullable NpcEntity npc;
+    private @Nullable NpcEdit edit;
     private NpcData data = NpcData.DEFAULT;
     private @Nullable Runnable onBack;
     /** -2 = nothing picked, -1 = ∅ (clear), 0..35 = player inventory index. */
@@ -41,6 +41,7 @@ public final class EquipmentPanel extends Widget {
 
     public void show(NpcEntity npc) {
         this.npc = npc;
+        this.edit = new NpcEdit(npc);
         this.data = npc.data();
         this.picked = -2;
         refresh();
@@ -112,7 +113,7 @@ public final class EquipmentPanel extends Widget {
                     .color(0xFFB0B0B0).scale(0.85f).pickable(false));
             EquipmentSlot es = SLOTS[i];
             add(Toggle.of(46, "shown", !data.hiddenEquipment().contains(es),
-                    v -> apply(data.withEquipmentHidden(es, !v)))).at(12 + SLOT + 6, y + 10);
+                    v -> apply(d -> d.withEquipmentHidden(es, !v)))).at(12 + SLOT + 6, y + 10);
         }
 
         // Picker: ∅ + the player's inventory grid (icons drawn by the screen).
@@ -134,7 +135,7 @@ public final class EquipmentPanel extends Widget {
         add(TextNode.of(picked == -2 ? "§8pick a stack (or ∅), then click an NPC slot"
                         : "§aclick an NPC slot to " + (picked == -1 ? "clear it" : "place the stack"))
                 .at(12 + 9 * CELL + 8, gy + 22).scale(0.75f)
-                .maxWidth((int) ((width - (12 + 9 * CELL + 20)) / 0.75f)).pickable(false));
+                .maxWidth((int) (width - (12 + 9 * CELL + 20))).pickable(false));
 
         // Preview top-right, above the grid.
         float px = Math.max(150, width - (width - 160) / 3f - 10);
@@ -148,11 +149,9 @@ public final class EquipmentPanel extends Widget {
         DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.SetNpcSlot(npc.getId(), SLOTS[slotIndex].ordinal(), picked));
     }
 
-    private void apply(NpcData next) {
+    private void apply(java.util.function.UnaryOperator<NpcData> change) {
         if (npc == null) return;
-        data = next;
-        String json = NpcData.CODEC.encodeStart(net.ledok.npcsld.dialog.DialogManager.ops(), data).result()
-                .map(DialogManager.GSON::toJson).orElse(null);
-        if (json != null) DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.UpdateNpc(npc.getId(), json));
+        data = change.apply(edit.now());
+        edit.send(data);
     }
 }

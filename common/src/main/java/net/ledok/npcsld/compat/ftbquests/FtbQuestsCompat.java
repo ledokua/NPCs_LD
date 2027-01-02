@@ -258,6 +258,8 @@ public final class FtbQuestsCompat implements NpcsLdAddon {
     private static void onConversationStarted(ServerPlayer player, Entity npc, ResourceLocation dialog) {
         ServerQuestFile f = ServerQuestFile.INSTANCE;
         if (f == null) return;
+        var session = net.ledok.npcsld.dialog.runtime.DialogSessions.get(player);
+        if (session != null && !session.begunByPlayer()) return; // nobody went to talk to anybody
         String name = npc instanceof NpcEntity n ? n.data().name().getString() : npc != null ? npc.getName().getString() : "";
         f.getTeamData(player).ifPresent(data -> {
             if (data.isLocked()) return;

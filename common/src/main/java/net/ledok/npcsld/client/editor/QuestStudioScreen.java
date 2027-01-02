@@ -478,7 +478,7 @@ public final class QuestStudioScreen extends CanvasScreen {
                     // The NPC goes with its own dialog only: saving another one must not make it speak that.
                     parent instanceof GraphEditorScreen g && g.dialogId().equals(dialog) ? g.npcId() : -1));
         };
-        if (parent instanceof GraphEditorScreen g && g.unsaved()) confirm("This leads to another dialog. Unsaved changes in " + g.dialogId() + " will be lost.", "Go anyway", open);
+        if (parent instanceof GraphEditorScreen g && g.unsaved()) confirm("This leads to another dialog. Unsaved changes in " + g.dialogId() + " will be lost.", "Go anyway", () -> { g.letGo(); open.run(); });
         else open.run();
     }
 

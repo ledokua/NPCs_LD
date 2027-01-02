@@ -46,7 +46,7 @@ public final class WaitForNode extends GraphNode {
         }
     }
 
-    public static final MapCodec<WaitForNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+    public static final MapCodec<WaitForNode> CODEC = noticingGaps(RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),
             Condition.CODEC.listOf().optionalFieldOf("conditions", List.of()).forGetter(WaitForNode::conditions),
             // Pre-multi-condition graphs stored one condition under this key; always written as "conditions" now.
@@ -60,7 +60,7 @@ public final class WaitForNode extends GraphNode {
             Codec.STRING.optionalFieldOf("progress_label", "").forGetter(WaitForNode::progressLabel)
     ).apply(i, (common, conditions, legacy, mode, timeout, abandon, show, label) -> new WaitForNode(
             common, conditions.isEmpty() ? legacy.map(List::of).orElse(List.of()) : conditions,
-            mode, timeout, abandon, show, label)));
+            mode, timeout, abandon, show, label))));
 
     private final List<Condition> conditions;
     private final Mode mode;

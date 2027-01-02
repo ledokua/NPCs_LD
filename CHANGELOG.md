@@ -1,5 +1,74 @@
 # Changelog
 
+## 1.3.1 — what an audit found
+
+**Conversations**
+
+- **An answer is judged when it is given**, not only when it is shown.
+- **An option behind "this or that"** was missing when the first of the two did not hold.
+- **Waits stand still on the death screen**, so nothing is given into a grave.
+- **A node that could be read only in part** (an item of a mod that is gone, a typo) ends the conversation and
+  says so in the log.
+- **An error in an action, a listener or another mod** closes that conversation instead of stopping the server.
+- A conversation that waits is written with every autosave, and one whose dialog file is broken is kept until
+  the file is mended.
+- Gates wired in a circle are an error in the checks, and can't hold up the server any more.
+- **A key held since before a line appeared doesn't answer it**: jumping or a hotbar key skipped lines unread.
+- A line that opens as a window closes an open chest properly first, so the item on the cursor is not lost, and
+  a message being typed comes back with the Up key. During the end credits it waits like on the death screen.
+
+**Quests**
+
+- **Taking one side fails the other**, as `closes` always said. The answer names the quests it fails before the
+  player gives it. There is no way back while the other side is held, and a completed one closes the other.
+- **Completed once is enough** for the quests that come after: repeating one locks nothing.
+- **Editing a quest keeps everybody's counts.** Objectives keep what was counted for them wherever they move,
+  a broken file changes nothing, and a player whose step was taken out goes back to the one before.
+- **A quest's own line no longer waits for an old *Wait For*.** The wait steps aside and comes back.
+- An end that is out of reach takes nothing, and optional things are taken only when they are enough.
+
+**NPCs**
+
+- **Fishing rods and explosions don't move them.** Name tags are not used up on them, and machines that act in
+  a player's name can't talk to them.
+- **The NPC wand opens the editor again** instead of starting a conversation.
+- Players read a neutral line when an NPC has nothing to say; what is wrong is in the log.
+- NPC data that can't be read is kept as it is instead of being replaced by a plain NPC.
+- A preset that replaces a different dialog keeps a copy of it and says so.
+- A mob model that can't be drawn gets the player model instead of stopping the game, and worlds left behind
+  are no longer kept in memory by NPCs with a mob model. A skin that didn't load is asked for again later.
+
+**Editor**
+
+- **Unsaved work is not lost**: closing asks, and what death, a dialog line or a lost connection took away is
+  offered when that dialog is opened again.
+- Numbers the file format doesn't take are held within their limits; a value that still can't be written is
+  named in the status line instead of stopping the game. A dialog this client can't read isn't opened as an
+  empty one that could be saved over it.
+- "Saved" is said of the dialog only when the dialog was saved, and later changes stay unsaved.
+- Two people at one NPC keep each other's changes. Styles and poses ask before they replace one.
+- Notes in the editor's windows and panels stay inside their box.
+- Smaller fixes: item data with a typing mistake stays as it was, a Wait node keeps its unit, undo after moving
+  a wire, lang keys of nodes with the same id in different groups, *press a key* for keys without a key code.
+
+**Saved data**
+
+- **A player who leaves is saved at once**, with flags, quests, reputation and waits. Everybody else keeps the
+  state their own player file has.
+- Data files and everything the editor writes are replaced in one go; the version before stays beside the data
+  files as `.dat_old`. One that can't be read is kept, and named in the log.
+- Saving a dialog, over a file that could not be read completely, keeps a copy of that file.
+- On Fabric a player who left was taken care of outside the server's own thread.
+
+**Other mods**
+
+- **Economy_LD:** what a dialog is taking counts as gone at once. Failed payments are logged. Balance checks
+  only read, at most once a second for each player.
+- **Waystones:** a name that several waystones have means the global one, then one without an owner, then the
+  nearest. `"120 64 -8"` or the UUID names exactly one.
+- **VectorLib 0.7.4** (bundled): overlays are cleared once the world is really gone, also when a proxy moves the
+  player on; F1 hides pinned lines with the rest of the screen; emoji and long pastes in text fields.
+
 ## 1.3.0 — quests and reputation in dialogs, with a journal
 
 - **Quests made in dialogs.** Four new nodes (*Quest*, *Quest step*, *Quest end*, *Quest fails*) turn a dialog

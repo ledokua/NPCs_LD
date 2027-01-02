@@ -292,6 +292,21 @@ public final class QuestFeed {
         return effects.isEmpty() ? Component.empty() : out;
     }
 
+    /** The quests that fail if the player answers so, because the one it leads to can't go together with them; empty when there are none. */
+    public static Component optionHint(ServerPlayer player, QuestStartNode node) {
+        Quest q = QuestIndex.get().quest(node.quest());
+        MutableComponent out = Component.empty();
+        if (q == null || !QuestSettings.get().shown().optionHints() || !QuestEngine.available(player, q)) return out;
+        for (Quest other : QuestEngine.givingWay(player, q)) {
+            out.append("  ").append(Component.translatable("npcs_ld.quest.hint.fails", title(player, other)).withStyle(net.minecraft.ChatFormatting.RED));
+        }
+        return out;
+    }
+
+    private static Component title(ServerPlayer player, Quest q) {
+        return q.start() == null || q.start().about().title().getString().isBlank() ? Component.literal(q.id()) : say(player, q.start().about().title());
+    }
+
     // ---------------------------------------------------------------- words
 
     private static Component name(ServerPlayer player, UUID npc) {
@@ -315,7 +330,6 @@ public final class QuestFeed {
     static void notice(ServerPlayer player, Quest q, boolean completed, Component text) {
         QuestSettings.Shown shown = QuestSettings.get().shown();
         if (!shown.notices() || !shown.journal() || q.start() == null) return;
-        Component title = q.start().about().title().getString().isBlank() ? Component.literal(q.id()) : say(player, q.start().about().title());
-        DialogNetwork.INSTANCE.sendToPlayer(player, new JournalPayloads.Notice(completed, title, say(player, text), icon(q.start().about())));
+        DialogNetwork.INSTANCE.sendToPlayer(player, new JournalPayloads.Notice(completed, title(player, q), say(player, text), icon(q.start().about())));
     }
 }

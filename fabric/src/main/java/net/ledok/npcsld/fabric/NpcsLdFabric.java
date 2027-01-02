@@ -152,10 +152,7 @@ public final class NpcsLdFabric implements ModInitializer {
                         net.ledok.npcsld.dialog.runtime.DamageTally.record(attacker, entity, damageTaken);
                     }
                 });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            DialogSessions.onDisconnect(handler.getPlayer());
-            QuestHooks.onDisconnect(handler.getPlayer());
-        });
+        // A player who leaves comes from PlayerListMixin: ServerPlayConnectionEvents.DISCONNECT is not on the server thread.
         // Picks a conversation parked at the last disconnect (or server stop) back up.
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             DialogSessions.onJoin(handler.getPlayer());

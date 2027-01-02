@@ -97,7 +97,11 @@ public final class EditorModel {
         }
     }
     public boolean isDirty() { return dirty; }
-    public void markSaved() { dirty = false; notifyListeners(); }
+    /** {@code sent} is saved; an edit made while it was on its way is not. */
+    public void markSaved(DialogGraph sent) {
+        if (root == sent) dirty = false;
+        notifyListeners();
+    }
     public void onChange(Runnable r) { listeners.add(r); }
 
     /** Apply an edit (undoable). */
@@ -110,11 +114,8 @@ public final class EditorModel {
     public void edit(DialogGraph next, @Nullable Object coalesceKey) {
         if (next == graph()) return;
         next = pruneRandomOutputs(next);
-        boolean merge = coalesceKey != null && coalesceKey.equals(lastCoalesceKey);
-        if (!merge) {
-            undo.push(root);
-            if (undo.size() > 100) undo.removeLast();
-        }
+        boolean merge = coalesceKey != null && coalesceKey.equals(lastCoalesceKey) && liveFrom == null;
+        if (!merge) pushUndo();
         lastCoalesceKey = coalesceKey;
         redo.clear();
         root = replaceAt(root, path, 0, next);
@@ -143,8 +144,7 @@ public final class EditorModel {
     /** Replace the whole dialog (all levels) as one undo step; used by group/ungroup. */
     public void editRoot(DialogGraph nextRoot) {
         if (nextRoot == root) return;
-        undo.push(root);
-        if (undo.size() > 100) undo.removeLast();
+        pushUndo();
         lastCoalesceKey = null;
         redo.clear();
         root = nextRoot;
@@ -154,6 +154,19 @@ public final class EditorModel {
     }
 
     private @Nullable Object lastCoalesceKey;
+    /** The dialog before the live changes of a drag that isn't committed yet: undo goes back to this. */
+    private @Nullable DialogGraph liveFrom;
+
+    private void pushUndo() {
+        undo.push(liveFrom != null ? liveFrom : root);
+        liveFrom = null;
+        if (undo.size() > 100) undo.removeLast();
+    }
+
+    private void live(DialogGraph next) {
+        if (liveFrom == null) liveFrom = root;
+        root = replaceAt(root, path, 0, next);
+    }
 
     /** The next coalescable edit starts a new undo step (call when a text field loses focus). */
     public void breakCoalescing() { lastCoalesceKey = null; }
@@ -161,17 +174,18 @@ public final class EditorModel {
     /** Position changes coalesce: a drag is one undo step (caller pushes once via {@link #edit} at drag end). */
     public void setPositionLive(String nodeId, NodePos pos) {
         GraphNode n = graph().node(nodeId);
-        if (n != null) root = replaceAt(root, path, 0, graph().withNode(n.withPos(pos)));
+        if (n != null) live(graph().withNode(n.withPos(pos)));
     }
 
     /** Live waypoint drag: replace the edge without an undo entry (commit with {@link #edit} at the end). */
     public void setEdgeLive(Edge edge) {
-        root = replaceAt(root, path, 0, graph().withEdge(edge));
+        live(graph().withEdge(edge));
     }
 
     public void undo() {
         lastCoalesceKey = null;
         if (undo.isEmpty()) return;
+        liveFrom = null;
         redo.push(root);
         root = undo.pop();
         fixPath();
@@ -182,6 +196,7 @@ public final class EditorModel {
     public void redo() {
         lastCoalesceKey = null;
         if (redo.isEmpty()) return;
+        liveFrom = null;
         undo.push(root);
         root = redo.pop();
         fixPath();

@@ -20,6 +20,20 @@ public final class NpcsLd {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
     }
 
+    /**
+     * Loader glue: a player leaves, on the server thread and just before their player file is written. What we keep of them
+     * is written with it, so that a crash later can't bring back one without the other.
+     */
+    public static void onPlayerLeaves(net.minecraft.server.level.ServerPlayer player) {
+        net.ledok.npcsld.dialog.runtime.DialogSessions.onDisconnect(player);
+        net.ledok.npcsld.quest.QuestHooks.onDisconnect(player);
+        var id = player.getUUID();
+        net.ledok.npcsld.dialog.PlayerFlagsData.onDisconnect(player.server, id);
+        net.ledok.npcsld.dialog.runtime.ParkedSessionsData.onDisconnect(player.server, id);
+        net.ledok.npcsld.quest.PlayerQuests.onDisconnect(player.server, id);
+        net.ledok.npcsld.reputation.ReputationData.onDisconnect(player.server, id);
+    }
+
     /** Registers the codec type registries only (no game registries); safe in unit tests. */
     public static void bootstrapTypes() {
         NodeTypes.bootstrap();

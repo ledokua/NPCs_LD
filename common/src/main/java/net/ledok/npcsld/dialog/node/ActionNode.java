@@ -38,10 +38,10 @@ public final class ActionNode extends GraphNode {
         public Entry withAction(Action action) { return new Entry(title, action); }
     }
 
-    public static final MapCodec<ActionNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+    public static final MapCodec<ActionNode> CODEC = noticingGaps(RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),
             Entry.CODEC.listOf().fieldOf("actions").forGetter(n -> n.entries)
-    ).apply(i, ActionNode::new));
+    ).apply(i, ActionNode::new)));
 
     private final List<Entry> entries;
 

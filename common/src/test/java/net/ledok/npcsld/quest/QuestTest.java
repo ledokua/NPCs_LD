@@ -242,6 +242,51 @@ class QuestTest {
         assertFalse(QuestIndex.build(Map.of(A, a)).problems().isEmpty(), "nothing ends it");
     }
 
+    /** After an edit each objective finds what was counted for it, and a new one finds nothing. */
+    @Test
+    void countsFollowTheirObjective() {
+        PlayerQuests.Progress p = new PlayerQuests.Progress();
+        p.arm(1, List.of(10, 20, 20));
+        p.counts[0] = 3; p.met[0] = true;
+        p.counts[1] = 1;
+        p.counts[2] = 2;
+        assertFalse(p.fit(List.of(10, 20, 20)), "nothing changed");
+        assertTrue(p.fit(List.of(20, 30, 10, 20)));
+        assertArrayEquals(new long[] { 1, 0, 3, 2 }, p.counts, "two that ask for the same are two");
+        assertArrayEquals(new boolean[] { false, false, true, false }, p.met);
+        assertTrue(p.fit(List.of()));
+        assertEquals(0, p.counts.length);
+    }
+
+    /** How much is wanted is no part of what is asked for; what is wanted is. */
+    @Test
+    void anAmountIsNoOtherObjective() {
+        List<Integer> asks = new java.util.ArrayList<>();
+        for (String c : List.of("\"event\":\"a\",\"amount\":2", "\"event\":\"a\",\"amount\":5", "\"event\":\"b\",\"amount\":2")) {
+            DialogGraph g = graph("{\"type\":\"npcs_ld:quest_start\",\"id\":\"s\",\"quest\":\"q\",\"title\":\"Q\",\"objectives\":[{\"condition\":{\"type\":\"npcs_ld:event\"," + c + "}}]}", "");
+            asks.addAll(QuestIndex.build(Map.of(A, g)).quest("q").step(1).asks());
+        }
+        assertEquals(asks.get(0), asks.get(1));
+        assertNotEquals(asks.get(0), asks.get(2));
+    }
+
+    /** Half a step is no step: what it asked for could be what is missing. */
+    @Test
+    void aStepReadInPartIsNotWhole() {
+        String gap = "{\"nodes\":[{\"type\":\"npcs_ld:quest_start\",\"id\":\"s\",\"quest\":\"q\",\"objectives\":[{\"condition\":{\"type\":\"npcs_ld:item\",\"item\":\"gone:coin\"}}]}],\"entries\":[]}";
+        DialogGraph g = DialogGraph.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(gap)).resultOrPartial(e -> {}).orElseThrow();
+        assertFalse(QuestIndex.build(Map.of(A, g)).quest("q").step(1).whole());
+        assertTrue(QuestIndex.build(Map.of(A, graph(START, ""))).quest("q").step(1).whole());
+    }
+
+    @Test
+    void gatesInACircleAreAnError() {
+        String gates = "{\"type\":\"npcs_ld:gate\",\"id\":\"g1\",\"mode\":\"and\"},{\"type\":\"npcs_ld:gate\",\"id\":\"g2\",\"mode\":\"and\"}";
+        String one = "{\"from\":\"g1\",\"from_port\":\"value\",\"to\":\"g2\",\"to_port\":\"inputs\"}", back = "{\"from\":\"g2\",\"from_port\":\"value\",\"to\":\"g1\",\"to_port\":\"inputs\"}";
+        assertTrue(problems(graph(START + "," + gates, one + "," + back), GraphValidator.Severity.ERROR).stream().anyMatch(m -> m.contains("waits for its own value")));
+        assertTrue(problems(graph(START + "," + gates, one), GraphValidator.Severity.ERROR).stream().noneMatch(m -> m.contains("waits for its own value")));
+    }
+
     @Test
     void closingWorksBothWays() {
         String one = START.replace("\"title\"", "\"closes\":[\"other\"],\"title\"");

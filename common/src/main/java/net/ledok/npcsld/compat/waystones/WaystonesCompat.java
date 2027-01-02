@@ -5,6 +5,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.blay09.mods.balm.api.Balm;
 import net.blay09.mods.waystones.api.Waystone;
+import net.blay09.mods.waystones.api.WaystoneVisibility;
 import net.blay09.mods.waystones.api.WaystonesAPI;
 import net.blay09.mods.waystones.api.event.WaystoneTeleportEvent;
 import net.ledok.npcsld.api.NpcsLdAddon;
@@ -18,20 +19,22 @@ import net.ledok.npcsld.dialog.condition.ConditionType;
 import net.ledok.npcsld.dialog.condition.ConditionTypes;
 import net.ledok.npcsld.dialog.condition.CountingCondition;
 import net.ledok.npcsld.dialog.condition.WaitOnlyCondition;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
-import java.util.Locale;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Waystones: conditions on which waystones the player has activated, actions that activate, forget, or
- * teleport to one. Waystones are referenced by their player-given name (case-insensitive) — the stable
- * handle a map maker actually knows; UUIDs never appear in dialogs. All conditions work behind a wait_for
+ * teleport to one. Waystones are referenced by their player-given name (case-insensitive), or, where
+ * players may have given theirs the same one, by position ({@code "120 64 -8"}) or UUID. All conditions work behind a wait_for
  * ("go touch the village waystone"); the teleport counter is wait_for-only, like all event-fed counters.
  */
 public final class WaystonesCompat implements NpcsLdAddon {
@@ -39,13 +42,32 @@ public final class WaystonesCompat implements NpcsLdAddon {
 
     static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(MOD_ID, path); }
 
-    /** First waystone in the world database whose name matches, ignoring case. */
-    static Optional<Waystone> byName(MinecraftServer server, String name) {
+    private static final Pattern POSITION = Pattern.compile("(-?\\d{1,9})[ ,]+(-?\\d{1,9})[ ,]+(-?\\d{1,9})");
+
+    /** What a dialog can call a waystone by. */
+    record Names(String name, UUID id, BlockPos pos) {
+        static Names of(Waystone w) { return new Names(w.getName().getString().trim(), w.getWaystoneUid(), w.getPos().immutable()); }
+
+        boolean match(String want) {
+            if (name.equalsIgnoreCase(want) || id.toString().equalsIgnoreCase(want)) return true;
+            Matcher at = POSITION.matcher(want);
+            if (!at.matches()) return false;
+            BlockPos p = new BlockPos(Integer.parseInt(at.group(1)), Integer.parseInt(at.group(2)), Integer.parseInt(at.group(3)));
+            return p.equals(pos) || p.equals(pos.above()); // two blocks tall, and either may be looked at
+        }
+    }
+
+    /**
+     * The waystone a dialog means. Of several with that name: one known to all before one that belongs to nobody, these
+     * before a player's own, and then the one nearest to where the conversation is.
+     */
+    static Optional<Waystone> find(ServerPlayer player, String name) {
         String want = name.trim();
-        if (want.isEmpty() || server == null) return Optional.empty();
-        return WaystonesAPI.getAllWaystones(server)
-                .filter(w -> w.getName().getString().equalsIgnoreCase(want))
-                .findFirst();
+        if (want.isEmpty()) return Optional.empty();
+        return WaystonesAPI.getAllWaystones(player.server).filter(w -> Names.of(w).match(want)).min(
+                Comparator.<Waystone>comparingInt(w -> w.getVisibility() == WaystoneVisibility.GLOBAL ? 0 : w.hasOwner() ? 2 : 1)
+                        .thenComparingInt(w -> w.getDimension().equals(player.level().dimension()) ? 0 : 1)
+                        .thenComparingDouble(w -> w.getPos().distSqr(player.blockPosition())));
     }
 
     // ---------------------------------------------------------------- conditions
@@ -60,7 +82,7 @@ public final class WaystonesCompat implements NpcsLdAddon {
             var known = WaystonesAPI.getActivatedWaystones(ctx.player());
             String want = name.trim();
             if (want.isEmpty()) return !known.isEmpty();
-            return known.stream().anyMatch(w -> w.getName().getString().equalsIgnoreCase(want));
+            return known.stream().anyMatch(w -> Names.of(w).match(want));
         }
     }
 
@@ -81,13 +103,13 @@ public final class WaystonesCompat implements NpcsLdAddon {
     // ---------------------------------------------------------------- teleport counting
 
     /**
-     * Waystone teleports per player per target-waystone name (lowercased), fed by Waystones'
+     * Waystone teleports per player per target waystone, fed by Waystones'
      * {@link WaystoneTeleportEvent.Post} — one firing per successful teleport, whatever started it
      * (touching a waystone, warp scroll, or even this compat's own warp action). In memory since
      * server start, not persisted: only growth since a wait_for armed is well-defined, so the
      * condition is wait_for-only.
      */
-    static final Map<UUID, Map<String, Long>> TELEPORTS = new ConcurrentHashMap<>();
+    static final Map<UUID, Map<Names, Long>> TELEPORTS = new ConcurrentHashMap<>();
 
     /**
      * {@code amount} teleports to the named waystone (or to any waystone, with a blank name), counted
@@ -107,9 +129,8 @@ public final class WaystonesCompat implements NpcsLdAddon {
         public long count(DialogContext ctx) {
             var counts = TELEPORTS.get(ctx.player().getUUID());
             if (counts == null) return 0;
-            String want = name.trim().toLowerCase(Locale.ROOT);
-            if (want.isEmpty()) return counts.values().stream().mapToLong(Long::longValue).sum();
-            return counts.getOrDefault(want, 0L);
+            String want = name.trim();
+            return counts.entrySet().stream().filter(e -> want.isEmpty() || e.getKey().match(want)).mapToLong(Map.Entry::getValue).sum();
         }
 
         @Override public boolean test(DialogContext ctx) { return false; }
@@ -125,7 +146,7 @@ public final class WaystonesCompat implements NpcsLdAddon {
         ).apply(i, ActivateAction::new));
         @Override public ActionType<?> type() { return ACTIVATE; }
         @Override public void execute(DialogContext ctx) {
-            byName(ctx.player().getServer(), name).ifPresent(w -> {
+            find(ctx.player(), name).ifPresent(w -> {
                 if (activate) WaystonesAPI.activateWaystone(ctx.player(), w);
                 else WaystonesAPI.deactivateWaystone(ctx.player(), w);
             });
@@ -143,7 +164,7 @@ public final class WaystonesCompat implements NpcsLdAddon {
         ).apply(i, WarpAction::new));
         @Override public ActionType<?> type() { return WARP; }
         @Override public void execute(DialogContext ctx) {
-            byName(ctx.player().getServer(), name).ifPresent(w ->
+            find(ctx.player(), name).ifPresent(w ->
                     WaystonesAPI.createUncheckedDefaultTeleportContext(ctx.player(), w, c -> {}).ifLeft(context -> {
                         if (free) WaystonesAPI.forceTeleportAsync(context);
                         else WaystonesAPI.tryTeleportAsync(context);
@@ -170,12 +191,11 @@ public final class WaystonesCompat implements NpcsLdAddon {
         // Post fires server-side only, once per successful teleport; every teleported player gets
         // credit under the target waystone's name (a passenger who warped along counts for himself).
         Balm.getEvents().onEvent(WaystoneTeleportEvent.Post.class, event -> {
-            String key = event.getContext().getTargetWaystone().getName().getString()
-                    .trim().toLowerCase(Locale.ROOT);
+            Names target = Names.of(event.getContext().getTargetWaystone());
             for (var entity : event.getTeleportedEntities()) {
                 if (entity instanceof ServerPlayer player) {
                     TELEPORTS.computeIfAbsent(player.getUUID(), u -> new ConcurrentHashMap<>())
-                            .merge(key, 1L, Long::sum);
+                            .merge(target, 1L, Long::sum);
                 }
             }
         });

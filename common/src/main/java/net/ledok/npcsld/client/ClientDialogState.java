@@ -118,7 +118,13 @@ public final class ClientDialogState {
         if (blocking) {
             if (mc.screen instanceof DialogScreen screen) {
                 screen.set(presentation, placement);
-            } else if (mc.screen instanceof net.minecraft.client.gui.screens.DeathScreen) {
+                return;
+            }
+            if (!beforeRespawn(mc.screen)) {
+                keepTypedChat(mc.screen);
+                closeContainer(mc);
+            }
+            if (beforeRespawn(mc.screen)) {
                 // Popping the death screen to show a line would be worse than ending the conversation,
                 // and leaving the line unshown would strand the session on the server.
                 requestClose();
@@ -135,6 +141,33 @@ public final class ClientDialogState {
             overlay = CanvasOverlay.show(presentation.canvas(), placement, pinned ? null : new InWorldInput());
             if (pinned) overlay.overScreens(ClientDialogState::drawsOverScreen);
             lastUiHeight = mc.getWindow().getGuiScaledHeight();
+        }
+    }
+
+    /** The death screen, or the end credits: only these ask the server for the respawn, so nothing may replace them. */
+    private static boolean beforeRespawn(@Nullable net.minecraft.client.gui.screens.Screen screen) {
+        return screen instanceof net.minecraft.client.gui.screens.DeathScreen || screen instanceof net.minecraft.client.gui.screens.WinScreen;
+    }
+
+    /**
+     * Close an open container as Esc would: replacing its screen alone leaves it open on the server, with the item on the
+     * cursor in it. The server answers nothing to this, so it can't take the dialog down afterwards.
+     */
+    private static void closeContainer(Minecraft mc) {
+        var player = mc.player;
+        if (player == null) return;
+        if (player.containerMenu != player.inventoryMenu
+                || mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) player.closeContainer();
+    }
+
+    /** A message that was being typed can be had back with the Up key in the chat, as if it had been sent. */
+    private static void keepTypedChat(@Nullable net.minecraft.client.gui.screens.Screen screen) {
+        if (!(screen instanceof net.minecraft.client.gui.screens.ChatScreen)) return;
+        for (var child : screen.children()) {
+            if (!(child instanceof net.minecraft.client.gui.components.EditBox box)) continue;
+            String typed = box.getValue().trim();
+            if (!typed.isEmpty()) Minecraft.getInstance().gui.getChat().addRecentChat(typed);
+            return;
         }
     }
 

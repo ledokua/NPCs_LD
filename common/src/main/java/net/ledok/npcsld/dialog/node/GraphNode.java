@@ -1,7 +1,11 @@
 package net.ledok.npcsld.dialog.node;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.MapLike;
+import com.mojang.serialization.RecordBuilder;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.dialog.NodePos;
 import net.ledok.npcsld.dialog.PortDef;
@@ -43,6 +47,28 @@ public abstract class GraphNode {
     /** Author note, preserved through the editor. */
     public Optional<String> comment() { return common.comment(); }
     public Common common() { return common; }
+
+    private boolean incomplete;
+
+    /**
+     * The file had more in this node than could be read: a list of actions or conditions is shorter than its author wrote it.
+     * It is not part of the node's data, and a copy of the node doesn't have it.
+     */
+    public boolean incomplete() { return incomplete; }
+
+    /** For nodes that must not run with a part missing: the codec marks one that was read only in part. */
+    protected static <N extends GraphNode> MapCodec<N> noticingGaps(MapCodec<N> codec) {
+        return codec.mapResult(new MapCodec.ResultFunction<>() {
+            @Override
+            public <T> DataResult<N> apply(DynamicOps<T> ops, MapLike<T> input, DataResult<N> read) {
+                if (read.isError()) read.resultOrPartial().ifPresent(n -> ((GraphNode) n).incomplete = true);
+                return read;
+            }
+
+            @Override
+            public <T> RecordBuilder<T> coApply(DynamicOps<T> ops, N input, RecordBuilder<T> written) { return written; }
+        });
+    }
 
     public abstract NodeType<?> type();
 

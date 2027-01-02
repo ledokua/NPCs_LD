@@ -21,7 +21,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.saveddata.SavedData;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
@@ -36,7 +35,7 @@ import java.util.UUID;
  * Where every NPC was last seen, stored at {@code world/data/npcs_ld/placements.dat}. An NPC in a chunk nobody has loaded
  * can't be asked anything, and the journal must still name it and show the way.
  */
-public final class Placements extends SavedData {
+public final class Placements extends net.ledok.npcsld.util.ModData {
     private static final String NAME = PlayerFlagsData.DATA_DIR + "/placements";
 
     public record Placement(Component name, Optional<ResourceLocation> dialog, Optional<ResourceLocation> reputation, GlobalPos at,
@@ -53,8 +52,7 @@ public final class Placements extends SavedData {
     private final Map<UUID, Placement> npcs = new LinkedHashMap<>();
 
     public static Placements get(MinecraftServer server) {
-        PlayerFlagsData.ensureDataDir(server);
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(Placements::new, Placements::load, null), NAME);
+        return open(server, NAME, Placements::new, Placements::load);
     }
 
     static Placements load(CompoundTag tag, HolderLookup.Provider provider) {

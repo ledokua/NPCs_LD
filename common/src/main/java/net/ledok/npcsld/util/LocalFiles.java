@@ -55,6 +55,26 @@ public final class LocalFiles {
         throw new IOException("'" + name + "' is no name for a file under " + dir.getFileName());
     }
 
+    /** Write {@code file} in one go: whatever happens meanwhile, it holds the old text or the new one, never half of it. */
+    public static void write(Path file, String text) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path next = file.resolveSibling(file.getFileName() + ".new");
+        Files.writeString(next, text, StandardCharsets.UTF_8);
+        ModData.replace(next, file);
+    }
+
+    /**
+     * Keep a copy of {@code file} beside it before it is written over: {@code <name>.json.<why>-<time>}, which is no
+     * {@code .json} and so isn't read. Empty when there is no such file.
+     */
+    public static Optional<Path> keepCopy(Path file, String why) throws IOException {
+        if (!Files.isRegularFile(file)) return Optional.empty();
+        Path copy = file.resolveSibling(file.getFileName() + "." + why + "-" + System.currentTimeMillis());
+        Files.copy(file, copy);
+        NpcsLd.LOGGER.warn("{} is kept as {}", file, copy.getFileName());
+        return Optional.of(copy);
+    }
+
     /** Parse a hand-edited file leniently (comments, trailing commas, unquoted keys); logs and empties on failure. */
     public static Optional<JsonElement> readLenient(Path file) {
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {

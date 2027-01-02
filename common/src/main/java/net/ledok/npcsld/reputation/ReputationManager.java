@@ -11,7 +11,6 @@ import net.minecraft.util.profiling.ProfilerFiller;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -88,9 +87,7 @@ public final class ReputationManager extends SimpleJsonResourceReloadListener {
     /** Write one to the world (or config) folder and take it into use at once. */
     public void saveLocal(ResourceLocation id, Reputation reputation) throws IOException {
         Path file = file(id);
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, DialogManager.GSON.toJson(Reputation.CODEC.encodeStart(DialogManager.ops(), reputation).getOrThrow()),
-                StandardCharsets.UTF_8);
+        LocalFiles.write(file, DialogManager.GSON.toJson(Reputation.CODEC.encodeStart(DialogManager.ops(), reputation).getOrThrow()));
         reloadLocal();
     }
 

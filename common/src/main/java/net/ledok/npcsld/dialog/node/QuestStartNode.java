@@ -71,10 +71,10 @@ public final class QuestStartNode extends QuestNode {
     }
 
     /**
-     * @param after        quests that must be completed first
+     * @param after        quests that must have been completed first; once is enough, also while they are repeated
      * @param requires     conditions that must all hold for the quest to be taken
-     * @param closes       quests that cannot go together with this one: taking this fails those under way, and while this
-     *                     one is taken or completed they cannot be taken; it works both ways
+     * @param closes       quests that cannot go together with this one: taking this fails those under way, which can't be
+     *                     taken back while this one is under way, and never once this one is completed; it works both ways
      * @param timeLimit    seconds of play from taking it to the end, 0 for no hurry; the clock stands while the player is away
      * @param failOnDeath  dying fails it
      * @param repeatAfter  seconds after completing it until it may be taken again; {@link #NEVER} for once only
@@ -108,13 +108,13 @@ public final class QuestStartNode extends QuestNode {
         public Rules withConsequences(Consequences v) { return new Rules(after, requires, closes, timeLimit, failOnDeath, repeatAfter, retryAfter, v); }
     }
 
-    public static final MapCodec<QuestStartNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+    public static final MapCodec<QuestStartNode> CODEC = noticingGaps(RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),
             QUEST_ID.fieldOf("quest").forGetter(QuestNode::quest),
             About.CODEC.forGetter(QuestStartNode::about),
             Rules.CODEC.forGetter(QuestStartNode::rules),
             QuestStage.CODEC.forGetter(QuestStartNode::stage)
-    ).apply(i, QuestStartNode::new));
+    ).apply(i, QuestStartNode::new)));
 
     public static final List<PortDef> PORTS = List.of(PortDef.flowIn(PortDef.IN), PortDef.flowOut(PortDef.NEXT),
             PortDef.flowOut(ADVANCED), PortDef.flowOut(LOCKED), PortDef.flowOut(FAILED_PORT));

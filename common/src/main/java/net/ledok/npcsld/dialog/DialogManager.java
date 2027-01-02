@@ -16,7 +16,6 @@ import com.google.gson.stream.JsonReader;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -100,6 +99,10 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
         // and nothing is logged here. onTagsLoaded checks everything again once the tags are in.
         Map<ResourceLocation, DialogGraph> loaded = new LinkedHashMap<>();
         Map<ResourceLocation, List<GraphValidator.Problem>> found = new LinkedHashMap<>();
+        damaged.removeIf(id -> !isLocal(id));
+        // Vanilla leaves out, and logs, what is no JSON at all.
+        var names = net.minecraft.resources.FileToIdConverter.json(FOLDER);
+        names.listMatchingResources(manager).keySet().forEach(file -> { if (!files.containsKey(names.fileToId(file))) damaged.add(names.fileToId(file)); });
         files.forEach((id, json) -> parseInto(loaded, found, id, json, false));
         datapackGraphs = Collections.unmodifiableMap(loaded);
         datapackProblems = found;
@@ -137,6 +140,7 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
         // A local file's results replace a datapack dialog's only while that file still parses: once an override is
         // deleted or broken, the datapack dialog is back, and so are its own problems.
         problems = new LinkedHashMap<>(datapackProblems);
+        damaged.removeIf(DialogManager::isLocal);
         int local = 0;
         local += scanFolder(configDialogsDir, CONFIG_NAMESPACE, all, checkTags);
         local += scanFolder(worldDialogsDir, WORLD_NAMESPACE, all, checkTags);
@@ -152,6 +156,8 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
         }
     }
 
+    private static boolean isLocal(ResourceLocation id) { return id.getNamespace().equals(CONFIG_NAMESPACE) || id.getNamespace().equals(WORLD_NAMESPACE); }
+
     private int scanFolder(@Nullable Path dir, String namespace, Map<ResourceLocation, DialogGraph> into, boolean checkTags) {
         int count = 0;
         for (var entry : net.ledok.npcsld.util.LocalFiles.scanJson(dir, true).entrySet()) {
@@ -161,7 +167,9 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
                 NpcsLd.LOGGER.warn("Skipping dialog file with invalid name: {}", file);
                 continue;
             }
-            if (net.ledok.npcsld.util.LocalFiles.readLenient(file).map(json -> parseInto(into, problems, id, json, checkTags)).orElse(false)) count++;
+            Optional<JsonElement> json = net.ledok.npcsld.util.LocalFiles.readLenient(file);
+            if (json.isEmpty()) damaged.add(id);
+            else if (parseInto(into, problems, id, json.get(), checkTags)) count++;
         }
         return count;
     }
@@ -195,30 +203,65 @@ public final class DialogManager extends SimpleJsonResourceReloadListener {
         }
     }
 
-    /** Write a graph to the world (or config) folder as pretty JSON and register it immediately. */
+    /**
+     * Write a graph to the world (or config) folder as pretty JSON and register it immediately. A file that could not be read,
+     * or not completely, holds more than what is being written: a copy of it is kept.
+     */
     public void saveLocal(ResourceLocation id, DialogGraph graph) throws IOException {
+        Path file = localFile(id);
+        String json = toJson(graph);
+        if (isDamaged(id)) net.ledok.npcsld.util.LocalFiles.keepCopy(file, "broken");
+        net.ledok.npcsld.util.LocalFiles.write(file, json);
+        reloadLocal();
+    }
+
+    /** The same, but a dialog that is there already and says something else is kept as a copy. True when that was so. */
+    public boolean saveLocalKeeping(ResourceLocation id, DialogGraph graph) throws IOException {
+        int there = version(id);
+        if (there != 0 && there == versionOf(graph)) return false; // just what is there
+        boolean other = there != 0 && !isDamaged(id);
+        if (other) net.ledok.npcsld.util.LocalFiles.keepCopy(localFile(id), "replaced");
+        saveLocal(id, graph);
+        return other;
+    }
+
+    private Path localFile(ResourceLocation id) throws IOException {
         Path dir = switch (id.getNamespace()) {
             case WORLD_NAMESPACE -> worldDialogsDir;
             case CONFIG_NAMESPACE -> configDialogsDir;
             default -> null;
         };
         if (dir == null) throw new IOException("No local folder for namespace '" + id.getNamespace() + "' (use world: or config:)");
-        Path file = net.ledok.npcsld.util.LocalFiles.file(dir, id.getPath());
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, toJson(graph), StandardCharsets.UTF_8);
-        reloadLocal();
+        return net.ledok.npcsld.util.LocalFiles.file(dir, id.getPath());
     }
 
     /** Whether the file holds more than could be read, so that writing back what was read would lose it. */
     public boolean isDamaged(ResourceLocation id) { return damaged.contains(id); }
 
+    /** Whether a dialog is here and was read completely. One that isn't may be back the next time its file is read. */
+    public boolean isWhole(ResourceLocation id) { return graph(id) != null && !isDamaged(id); }
+
+    /** Whether any dialog file is broken, so that something may seem to be gone that is only out of reach. */
+    public boolean anyDamaged() { return !damaged.isEmpty(); }
+
     /** What a dialog is like now, to tell later whether it is still the same; 0 for one that doesn't exist. */
     public int version(ResourceLocation id) {
         DialogGraph graph = graphs.get(id);
         if (graph == null) return 0;
+        Version known = versions.get(id);
+        if (known == null || known.of() != graph) versions.put(id, known = new Version(graph, versionOf(graph)));
+        return known.hash();
+    }
+
+    private static int versionOf(DialogGraph graph) {
         int hash = DialogGraph.CODEC.encodeStart(ops(), graph).getOrThrow().hashCode();
         return hash == 0 ? 1 : hash;
     }
+
+    /** A big dialog takes a moment to write out, and its version is asked for with every answer to an editor. */
+    private record Version(DialogGraph of, int hash) {}
+
+    private final Map<ResourceLocation, Version> versions = new java.util.concurrent.ConcurrentHashMap<>();
 
     public @Nullable DialogGraph graph(ResourceLocation id) { return graphs.get(id); }
     public Map<ResourceLocation, DialogGraph> graphs() { return graphs; }

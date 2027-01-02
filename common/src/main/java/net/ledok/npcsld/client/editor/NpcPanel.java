@@ -1,9 +1,6 @@
 package net.ledok.npcsld.client.editor;
 
 import net.ledok.npcsld.client.dialog.DialogStyles;
-import net.ledok.npcsld.dialog.DialogManager;
-import net.ledok.npcsld.network.DialogNetwork;
-import net.ledok.npcsld.network.EditorPayloads;
 import net.ledok.npcsld.npc.ModelType;
 import net.ledok.npcsld.npc.NpcData;
 import net.ledok.npcsld.npc.NpcEntity;
@@ -43,6 +40,8 @@ public final class NpcPanel extends Widget {
     private static final float COL = 250;
 
     private @Nullable NpcEntity npc;
+    private @Nullable NpcEdit edit;
+    /** What the panel shows: the NPC when it was opened or last changed here. */
     private NpcData data = NpcData.DEFAULT;
     private final Stack stack = Stack.vertical().spacing(4).padding(8);
     private final ScrollPanel scroll = new ScrollPanel(COL, 100, stack);
@@ -59,6 +58,7 @@ public final class NpcPanel extends Widget {
     /** Bind to an NPC and rebuild; called each time the panel is toggled on. */
     public void show(NpcEntity npc) {
         this.npc = npc;
+        this.edit = new NpcEdit(npc);
         this.data = npc.data();
         refresh();
         rebuildContent();
@@ -202,12 +202,12 @@ public final class NpcPanel extends Widget {
                 case SkinSource.Player p -> {
                     label("player name (Enter applies)");
                     TextField[] f = new TextField[1];
-                    field(p.name(), () -> apply(d -> d.withSkin(new SkinSource.Player(f[0].text().trim()))), f);
+                    field(p.name(), () -> applySkin(new SkinSource.Player(f[0].text().trim())), f);
                 }
                 case SkinSource.Url u -> {
                     label("skin png url (Enter applies)");
                     TextField[] f = new TextField[1];
-                    field(u.url(), () -> apply(d -> d.withSkin(new SkinSource.Url(f[0].text().trim()))), f);
+                    field(u.url(), () -> applySkin(new SkinSource.Url(f[0].text().trim())), f);
                 }
             }
         } else {
@@ -272,11 +272,17 @@ public final class NpcPanel extends Widget {
                 s -> applyInPlace(d -> d.withReputation(s.equals(none) ? Optional.empty() : Optional.ofNullable(ResourceLocation.tryParse(s)))));
         f.button("Quests, reputation, settings…", () -> QuestStudioScreen.open(net.minecraft.client.Minecraft.getInstance().screen, "reputation"));
         f.label("there only for players for whom (creative operators always see it)");
-        f.conditions("visible when", () -> data.visibleWhen(), (v, key) -> applyInPlace(d -> d.withVisibleWhen(v)));
+        f.conditions("visible when", () -> edit.now().visibleWhen(), (v, key) -> applyInPlace(d -> d.withVisibleWhen(v)));
         stack.gap(4);
         note("Planned: attributes (health, scale, speed) and custom model import (locks the pose editor, custom textures).");
         stack.layout();
         scroll.scrollTo(0);
+    }
+
+    /** Set again, even the same one is looked up anew: it may not have loaded, or have changed since. */
+    private void applySkin(SkinSource skin) {
+        net.ledok.npcsld.client.npc.NpcSkins.invalidate(skin);
+        apply(d -> d.withSkin(skin));
     }
 
     private void switchSkinType(SkinSource.Type t) {
@@ -297,22 +303,16 @@ public final class NpcPanel extends Widget {
     /** Apply without rebuilding, for forms that do so by themselves. */
     private void applyInPlace(UnaryOperator<NpcData> change) {
         if (npc == null) return;
-        data = change.apply(data);
-        send();
+        data = change.apply(edit.now());
+        edit.send(data);
         if (onChanged != null) onChanged.run();
     }
 
     private void apply(UnaryOperator<NpcData> change) {
         if (npc == null) return;
-        data = change.apply(data);
-        send();
+        data = change.apply(edit.now());
+        edit.send(data);
         rebuildContent();
         if (onChanged != null) onChanged.run();
-    }
-
-    private void send() {
-        String json = NpcData.CODEC.encodeStart(net.ledok.npcsld.dialog.DialogManager.ops(), data).result()
-                .map(DialogManager.GSON::toJson).orElse(null);
-        if (json != null) DialogNetwork.INSTANCE.sendToServer(new EditorPayloads.UpdateNpc(npc.getId(), json));
     }
 }

@@ -70,7 +70,7 @@ public final class EntryListWidget<T> extends Widget {
                 add(Shapes.rect(4, y + 5.5f + l * 3, 8, 1.5f).fill(dragged ? 0xFFFFFFFF : 0xFF909090).pickable(false));
             }
             add(TextNode.of((i + 1) + ". §f" + label.apply(entries.get(i))).at(HANDLE + 2, y + 5)
-                    .scale(0.95f).color(0xFFC8C8C8).maxWidth((int) ((width - HANDLE - 52) / 0.95f)).pickable(false));
+                    .scale(0.95f).color(0xFFC8C8C8).maxWidth((int) (width - HANDLE - 52)).ellipsis(true).pickable(false));
             Button edit = Button.of(30, "Edit", () -> onEdit.accept(idx));
             edit.size(30, 14);
             add(edit).at(width - 50, y + 1.5f);

@@ -42,7 +42,7 @@ class DialogManagerTagsTest {
         Path dialogs = world.resolve("dialogs");
         try {
             dm.setLocalPaths(null, world);
-            dm.apply(Map.of(intro, JsonParser.parseString(json("Chop {item:#minecraft:nope}"))), null, InactiveProfiler.INSTANCE);
+            dm.apply(Map.of(intro, JsonParser.parseString(json("Chop {item:#minecraft:nope}"))), net.minecraft.server.packs.resources.ResourceManager.Empty.INSTANCE, InactiveProfiler.INSTANCE);
             assertFalse(mentions(intro, "item tag"), "a datapack load runs before its tags are bound: tags are not judged yet");
 
             dm.onTagsLoaded();
@@ -67,14 +67,14 @@ class DialogManagerTagsTest {
             assertTrue(mentions(intro, "no item tag"), "a deleted override brings the datapack dialog's problems back");
 
             // Outside a datapack reload the bound tags are current, even if the last reload never finished.
-            dm.apply(Map.of(), null, InactiveProfiler.INSTANCE);
+            dm.apply(Map.of(), net.minecraft.server.packs.resources.ResourceManager.Empty.INSTANCE, InactiveProfiler.INSTANCE);
             ResourceLocation quest = ResourceLocation.fromNamespaceAndPath("world", "quest");
             Files.writeString(dialogs.resolve("quest.json"), json("Chop {item:#minecraft:nope}"));
             dm.reloadLocal();
             assertTrue(mentions(quest, "no item tag"), "a local rescan judges tags right away");
         } finally {
             dm.setLocalPaths(null, null);
-            dm.apply(Map.of(), null, InactiveProfiler.INSTANCE);
+            dm.apply(Map.of(), net.minecraft.server.packs.resources.ResourceManager.Empty.INSTANCE, InactiveProfiler.INSTANCE);
             dm.onTagsLoaded();
         }
     }

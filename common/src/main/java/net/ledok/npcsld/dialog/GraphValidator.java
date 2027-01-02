@@ -92,6 +92,20 @@ public final class GraphValidator {
         }
     }
 
+    /** Whether a gate's value comes, through other gates, from itself. */
+    private static boolean feedsItself(DialogGraph g, String gate) {
+        Set<String> seen = new HashSet<>();
+        Deque<String> todo = new ArrayDeque<>(List.of(gate));
+        while (!todo.isEmpty()) {
+            for (Edge e : g.incoming(todo.poll(), PortDef.INPUTS)) {
+                if (e.fromNode().equals(gate)) return true;
+                GraphNode from = g.node(e.fromNode());
+                if (from != null && from.type() == NodeTypes.GATE && seen.add(from.id())) todo.add(from.id());
+            }
+        }
+        return false;
+    }
+
     private static void validate(DialogGraph g, String path, boolean root, int maxPerm, boolean checkTags, List<Problem> out) {
         Map<String, GraphNode> nodes = g.nodes();
 
@@ -258,6 +272,9 @@ public final class GraphValidator {
             }
             if (n.type() == NodeTypes.GATE && g.incoming(n.id(), PortDef.INPUTS).isEmpty()) {
                 out.add(new Problem(Severity.WARNING, n.id(), path, "gate has no inputs"));
+            }
+            if (n.type() == NodeTypes.GATE && feedsItself(g, n.id())) {
+                out.add(new Problem(Severity.ERROR, n.id(), path, "gate waits for its own value, by way of other gates — it can never be worked out"));
             }
             if (n instanceof net.ledok.npcsld.dialog.node.PassiveEntryNode p) {
                 if (!root) {

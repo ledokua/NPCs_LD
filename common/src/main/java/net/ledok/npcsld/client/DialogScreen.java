@@ -1,5 +1,6 @@
 package net.ledok.npcsld.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.ledok.npcsld.client.dialog.DialogPresentation;
 import net.ledok.npcsld.client.dialog.DialogStyle;
 import net.ledok.vectorlib.client.canvas.CanvasRenderContext;
@@ -27,6 +28,9 @@ public final class DialogScreen extends Screen {
     /** The scrollable log of past lines is open on top of the dialog. */
     private boolean historyOpen;
     private int historyScroll;
+    /** Enter, numpad Enter, Space and 1-9. */
+    private static final int[] ANSWER_KEYS = { 257, 335, 32, 49, 50, 51, 52, 53, 54, 55, 56, 57 };
+    private final HeldKeys held = new HeldKeys();
 
     public DialogScreen(DialogPresentation presentation, Placement placement) {
         super(Component.translatable("npcs_ld.dialog"));
@@ -45,6 +49,8 @@ public final class DialogScreen extends Screen {
     public void set(DialogPresentation presentation, Placement placement) {
         this.presentation = presentation;
         this.placement = placement;
+        long window = net.minecraft.client.Minecraft.getInstance().getWindow().getWindow();
+        held.lineAppeared(key -> InputConstants.isKeyDown(window, key), ANSWER_KEYS);
     }
 
     @Override
@@ -258,6 +264,8 @@ public final class DialogScreen extends Screen {
         // Space is jump and 1-9 are hotbar slots: if this press ends the conversation, the key's repeats
         // must not reach vanilla as a fresh press the moment the screen is gone.
         if (ours) CanvasOverlay.swallowUntilReleased(key);
+        // Repeats of a jump or a hotbar key held since before this line, or a line hidden behind the log: no answer.
+        if (ours && (historyOpen || held.contains(key))) return true;
         if (key == 257 || key == 335 || key == 32) { // Enter / numpad Enter / Space
             if (!presentation.fullyRevealed()) { presentation.revealAll(); return true; }
             for (int i = 0; i < presentation.rows().size(); i++) {
@@ -271,6 +279,12 @@ public final class DialogScreen extends Screen {
             return true;
         }
         return super.keyPressed(key, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean keyReleased(int key, int scanCode, int modifiers) {
+        held.released(key);
+        return super.keyReleased(key, scanCode, modifiers);
     }
 
     private boolean pick(int row) {

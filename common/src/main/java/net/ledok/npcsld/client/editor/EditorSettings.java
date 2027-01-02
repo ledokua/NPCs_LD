@@ -49,7 +49,7 @@ public final class EditorSettings {
         try {
             Path file = file();
             Files.createDirectories(file.getParent());
-            Files.writeString(file, GSON.toJson(this));
+            net.ledok.npcsld.util.LocalFiles.write(file, GSON.toJson(this));
         } catch (IOException e) {
             NpcsLd.LOGGER.warn("Could not save editor settings: {}", e.toString());
         }

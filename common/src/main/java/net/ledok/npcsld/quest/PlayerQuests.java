@@ -7,9 +7,9 @@ import net.ledok.npcsld.dialog.PlayerFlagsData;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.level.saveddata.SavedData;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
@@ -26,14 +26,14 @@ import java.util.UUID;
  * What the flags cannot hold: counts, clocks, endings. Stored at {@code world/data/npcs_ld/quests.dat}. The flag of a quest
  * still decides where the player is in it; when the two disagree, {@link QuestEngine} brings this in line with the flag.
  */
-public final class PlayerQuests extends SavedData {
+public final class PlayerQuests extends net.ledok.npcsld.util.ModData {
     private static final String NAME = PlayerFlagsData.DATA_DIR + "/quests";
     static final long UNSEEN = Long.MIN_VALUE;
 
     /** A player's record of one quest; changed in place by {@link QuestEngine} alone. */
     public static final class Progress {
         private record Saved(int step, long[] counts, boolean[] met, boolean moved, int played, Optional<UUID> giver, Optional<String> outcome,
-                             Optional<String> failure, long endedAt, int times, List<String> did, List<Long> seen) {
+                             Optional<String> failure, long endedAt, int times, List<String> did, List<Long> seen, List<Integer> asks) {
             static final Codec<Saved> CODEC = RecordCodecBuilder.create(i -> i.group(
                     Codec.INT.optionalFieldOf("step", 0).forGetter(Saved::step),
                     Codec.LONG.listOf().xmap(l -> l.stream().mapToLong(Long::longValue).toArray(), a -> Arrays.stream(a).boxed().toList())
@@ -47,7 +47,8 @@ public final class PlayerQuests extends SavedData {
                     Codec.LONG.optionalFieldOf("ended_at", 0L).forGetter(Saved::endedAt),
                     Codec.INT.optionalFieldOf("times", 0).forGetter(Saved::times),
                     Codec.STRING.listOf().optionalFieldOf("did", List.of()).forGetter(Saved::did),
-                    Codec.LONG.listOf().optionalFieldOf("seen", List.of()).forGetter(Saved::seen)
+                    Codec.LONG.listOf().optionalFieldOf("seen", List.of()).forGetter(Saved::seen),
+                    Codec.INT.listOf().optionalFieldOf("asks", List.of()).forGetter(Saved::asks)
             ).apply(i, Saved::new));
 
             private static boolean[] unbox(List<Boolean> l) {
@@ -88,22 +89,45 @@ public final class PlayerQuests extends SavedData {
         final Set<String> did = new TreeSet<>();
         /** Per objective: the highest running total seen so far, for conditions that count a player's whole life. */
         long[] seen = new long[0];
+        /** Per objective: what was counted for it, see {@link QuestIndex.Step#asks}. Empty in records from before there was this. */
+        List<Integer> asks = List.of();
 
-        /** Start counting for a step with this many objectives. */
-        void arm(int step, int objectives) {
+        /** Start counting for a step that asks for this. */
+        void arm(int step, List<Integer> asks) {
             this.step = step;
             moved = false;
-            size(objectives, true);
+            counts = new long[0];
+            met = new boolean[0];
+            seen = new long[0];
+            this.asks = List.of();
+            fit(asks);
         }
 
-        /** Match the number of objectives, after an edit or a reload, keeping what still has its place. */
-        void size(int objectives, boolean fresh) {
-            counts = fresh ? new long[objectives] : Arrays.copyOf(counts, objectives);
-            met = fresh ? new boolean[objectives] : Arrays.copyOf(met, objectives);
-            if (fresh || seen.length != objectives) {
-                seen = new long[objectives];
-                Arrays.fill(seen, UNSEEN);
+        /**
+         * Match the step's objectives, after an edit or a reload: each keeps what was counted for it, wherever it stands now,
+         * and one that asks for something else begins at nothing. Returns whether anything had to move.
+         */
+        boolean fit(List<Integer> now) {
+            int n = now.size();
+            if (asks.isEmpty() && counts.length == n && met.length == n && seen.length == n) asks = now;
+            if (asks.equals(now) && counts.length == n && met.length == n && seen.length == n) return false;
+            long[] counts = new long[n], seen = new long[n];
+            boolean[] met = new boolean[n];
+            Arrays.fill(seen, UNSEEN);
+            List<Integer> left = new java.util.ArrayList<>(asks);
+            for (int i = 0; i < n; i++) {
+                int was = left.indexOf(now.get(i));
+                if (was < 0) continue;
+                left.set(was, null); // two that ask for the same are two
+                if (was < this.counts.length) counts[i] = this.counts[was];
+                if (was < this.met.length) met[i] = this.met[was];
+                if (was < this.seen.length) seen[i] = this.seen[was];
             }
+            this.counts = counts;
+            this.met = met;
+            this.seen = seen;
+            asks = List.copyOf(now);
+            return true;
         }
 
         public int step() { return step; }
@@ -114,7 +138,7 @@ public final class PlayerQuests extends SavedData {
         private Saved saved() {
             return new Saved(step, counts, met, moved, played, Optional.ofNullable(giver), Optional.ofNullable(outcome),
                     Optional.ofNullable(failure), endedAt, times, List.copyOf(did),
-                    Arrays.stream(seen).allMatch(s -> s == UNSEEN) ? List.of() : Arrays.stream(seen).boxed().toList());
+                    Arrays.stream(seen).allMatch(s -> s == UNSEEN) ? List.of() : Arrays.stream(seen).boxed().toList(), asks);
         }
 
         private static Progress of(Saved s) {
@@ -131,6 +155,11 @@ public final class PlayerQuests extends SavedData {
             p.times = s.times;
             p.did.addAll(s.did);
             p.seen = s.seen.stream().mapToLong(Long::longValue).toArray();
+            if (p.seen.length == 0) { // left out when nothing was seen yet
+                p.seen = new long[p.counts.length];
+                Arrays.fill(p.seen, UNSEEN);
+            }
+            p.asks = s.asks;
             return p;
         }
     }
@@ -138,9 +167,10 @@ public final class PlayerQuests extends SavedData {
     private final Map<UUID, Map<String, Progress>> players = new HashMap<>();
 
     public static PlayerQuests get(MinecraftServer server) {
-        PlayerFlagsData.ensureDataDir(server);
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(PlayerQuests::new, PlayerQuests::load, null), NAME);
+        return open(server, NAME, PlayerQuests::new, PlayerQuests::load);
     }
+
+    public static void onDisconnect(MinecraftServer server, UUID player) { get(server).playerLeaves(server, NAME, player); }
 
     static PlayerQuests load(CompoundTag tag, HolderLookup.Provider provider) {
         PlayerQuests data = new PlayerQuests();
@@ -163,13 +193,20 @@ public final class PlayerQuests extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
         CompoundTag all = new CompoundTag();
-        players.forEach((uuid, map) -> {
-            CompoundTag quests = new CompoundTag();
-            map.forEach((quest, p) -> Progress.Saved.CODEC.encodeStart(NbtOps.INSTANCE, p.saved()).result().ifPresent(t -> quests.put(quest, t)));
-            if (!quests.isEmpty()) all.put(uuid.toString(), quests);
-        });
+        for (UUID uuid : players.keySet()) {
+            Tag quests = savePlayer(uuid);
+            if (quests != null) all.put(uuid.toString(), quests);
+        }
         tag.put("players", all);
         return tag;
+    }
+
+    @Override
+    protected @Nullable Tag savePlayer(UUID player) {
+        CompoundTag quests = new CompoundTag();
+        players.getOrDefault(player, Map.of()).forEach((quest, p) ->
+                Progress.Saved.CODEC.encodeStart(NbtOps.INSTANCE, p.saved()).result().ifPresent(t -> quests.put(quest, t)));
+        return quests.isEmpty() ? null : quests;
     }
 
     public @Nullable Progress of(UUID player, String quest) {

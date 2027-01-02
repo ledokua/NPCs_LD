@@ -24,6 +24,7 @@ public final class NpcsLdClient {
     public static void clientTick() {
         net.ledok.npcsld.client.watch.ClientWatches.tick();
         net.ledok.npcsld.client.quest.JournalKeys.tick();
+        net.ledok.npcsld.client.npc.NpcRenderer.keepDummiesOf(net.minecraft.client.Minecraft.getInstance().level);
     }
 
     /**
@@ -57,6 +58,9 @@ public final class NpcsLdClient {
         net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(ClientDialogState::onDisconnected);
         net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(net.ledok.npcsld.client.editor.LangKeys::clear);
         net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(net.ledok.npcsld.client.quest.ClientJournal::onDisconnected);
+        net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(net.ledok.npcsld.client.editor.GraphEditorScreen::onDisconnected);
+        net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(net.ledok.npcsld.client.npc.NpcRenderer::onDisconnected);
+        net.ledok.vectorlib.client.ClientEvents.DISCONNECTED.add(net.ledok.npcsld.client.npc.NpcSkins::onDisconnected);
         // Screens the screen_open condition can name without knowing class names.
         net.ledok.npcsld.client.watch.ClientScreenAliases.register("inventory",
                 s -> s instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen);

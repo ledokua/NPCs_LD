@@ -12,7 +12,6 @@ import net.ledok.npcsld.util.LocalFiles;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -163,7 +162,7 @@ public record QuestSettings(boolean quests, boolean reputation, Rules rules, Sho
             NpcsLd.LOGGER.warn("The {} that could not be read is kept as {}", file.getFileName(), kept.getFileName());
         }
         broken = null;
-        Files.writeString(file, DialogManager.GSON.toJson(full(settings)), StandardCharsets.UTF_8);
+        LocalFiles.write(file, DialogManager.GSON.toJson(full(settings)));
     }
 
     /** With the keys a codec leaves out for having their usual value. */

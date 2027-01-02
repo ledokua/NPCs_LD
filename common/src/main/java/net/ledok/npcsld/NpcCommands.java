@@ -204,7 +204,8 @@ final class NpcCommands {
             return 0;
         }
         try {
-            return spawn(src, NpcPresets.resolveForSpawn(name, preset.get()));
+            return spawn(src, NpcPresets.resolveForSpawn(name, preset.get(), id ->
+                    src.sendSuccess(() -> Component.translatable("npcs_ld.cmd.npc.preset_replaced", id.toString()).withStyle(net.minecraft.ChatFormatting.YELLOW), true)));
         } catch (IOException e) {
             src.sendFailure(Component.translatable("npcs_ld.cmd.npc.preset_write_failed", e.getMessage()));
             return 0;

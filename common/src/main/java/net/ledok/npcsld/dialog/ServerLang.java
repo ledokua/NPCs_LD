@@ -119,7 +119,7 @@ public final class ServerLang extends SimpleJsonResourceReloadListener {
         JsonObject sorted = new JsonObject();
         obj.entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .forEach(e -> sorted.add(e.getKey(), e.getValue()));
-        Files.writeString(file, DialogManager.GSON.toJson(sorted) + "\n");
+        net.ledok.npcsld.util.LocalFiles.write(file, DialogManager.GSON.toJson(sorted) + "\n");
         reloadLocal();
     }
 

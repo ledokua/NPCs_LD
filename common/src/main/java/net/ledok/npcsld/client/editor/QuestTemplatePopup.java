@@ -64,9 +64,13 @@ final class QuestTemplatePopup {
         return free;
     }
 
-    static void askId(VectorCanvas canvas, String title, String value, String button, Consumer<String> done) {
-        float w = Math.min(260, canvas.width() - 40), h = 74;
+    static void askId(VectorCanvas canvas, String title, String value, String button, Consumer<String> done) { askId(canvas, title, "", value, button, done); }
+
+    /** @param note what the author should know before doing it */
+    static void askId(VectorCanvas canvas, String title, String note, String value, String button, Consumer<String> done) {
+        float w = Math.min(260, canvas.width() - 40), h = note.isEmpty() ? 74 : 118;
         CanvasGroup popup = frame(canvas, title, w, h);
+        if (!note.isEmpty()) popup.add(TextNode.of(note).at(8, 46).color(0xFFFFC080).scale(0.75f).maxWidth((int) (w - 16)));
         TextField field = new TextField(w - 16, value, null);
         field.size(w - 16, 16);
         popup.add(field).at(8, 26);
@@ -140,7 +144,7 @@ final class QuestTemplatePopup {
         Stack stack = Stack.vertical().spacing(4).padding(2);
         ScrollPanel scroll = new ScrollPanel(w - 16, h - 68, stack);
         popup.add(scroll).at(8, 48);
-        TextNode wrong = popup.add(TextNode.of("").at(8, h - 14).color(FormFields.WRONG).scale(0.8f).maxWidth((int) ((w - 16) / 0.8f)));
+        TextNode wrong = popup.add(TextNode.of("").at(8, h - 14).color(FormFields.WRONG).scale(0.8f).maxWidth((int) (w - 16)));
         Runnable fill = () -> {
             stack.clear();
             float inner = w - 26;

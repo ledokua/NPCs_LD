@@ -31,10 +31,19 @@ public final class DialogEvents {
     public static final List<ConversationEnded> ENDED = new CopyOnWriteArrayList<>();
 
     public static void fireStarted(ServerPlayer player, @Nullable Entity npc, ResourceLocation dialog) {
-        for (ConversationStarted l : STARTED) l.onStarted(player, npc, dialog);
+        for (ConversationStarted l : STARTED) told(() -> l.onStarted(player, npc, dialog));
     }
 
     public static void fireEnded(ServerPlayer player, @Nullable Entity npc, ResourceLocation dialog) {
-        for (ConversationEnded l : ENDED) l.onEnded(player, npc, dialog);
+        for (ConversationEnded l : ENDED) told(() -> l.onEnded(player, npc, dialog));
+    }
+
+    /** A listener that fails must not take the conversation with it, nor the listeners after it. */
+    private static void told(Runnable listener) {
+        try {
+            listener.run();
+        } catch (RuntimeException | LinkageError e) {
+            net.ledok.npcsld.NpcsLd.LOGGER.error("A dialog event listener failed", e);
+        }
     }
 }

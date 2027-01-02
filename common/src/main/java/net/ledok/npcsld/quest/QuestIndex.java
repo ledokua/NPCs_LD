@@ -1,6 +1,7 @@
 package net.ledok.npcsld.quest;
 
 import net.ledok.npcsld.dialog.DialogGraph;
+import net.ledok.npcsld.dialog.DialogManager;
 import net.ledok.npcsld.dialog.PortDef;
 import net.ledok.npcsld.dialog.action.Action;
 import net.ledok.npcsld.dialog.condition.Condition;
@@ -40,8 +41,23 @@ public final class QuestIndex {
         public String toString() { return graph + " → " + (path.isEmpty() ? "" : String.join("/", path) + "/") + node; }
     }
 
-    /** @param advances the way on is wired, so the step ends by itself when its objectives are done */
-    public record Step(Ref ref, int number, QuestStage stage, boolean advances) {}
+    /**
+     * @param advances the way on is wired, so the step ends by itself when its objectives are done
+     * @param whole    false when its file could be read only in part: what it asks for is not known then, and nobody can be done with it
+     * @param asks     per objective, what is counted for it, in short; however much of it is wanted is no part of that
+     */
+    public record Step(Ref ref, int number, QuestStage stage, boolean advances, boolean whole, List<Integer> asks) {
+        private static Step of(Ref ref, int number, QuestStage stage, boolean advances, boolean whole) {
+            return new Step(ref, number, stage, advances, whole, stage.objectives().stream().map(o -> inShort(o.condition())).toList());
+        }
+
+        private static int inShort(Condition c) {
+            var json = Condition.CODEC.encodeStart(net.ledok.npcsld.dialog.DialogManager.ops(), c).result().orElse(null);
+            if (json == null) return 0;
+            if (json.isJsonObject()) for (String much : List.of("amount", "count", "hp", "seconds")) json.getAsJsonObject().remove(much);
+            return json.hashCode();
+        }
+    }
 
     /** What the actions behind an ending will give, as far as they can say. */
     public record Rewards(List<ItemStack> items, List<Component> notes) {}
@@ -98,7 +114,19 @@ public final class QuestIndex {
     public static QuestIndex get() { return current; }
 
     /** From the dialog loader, whenever the dialogs changed. */
-    public static void rebuild(Map<ResourceLocation, DialogGraph> graphs) { current = build(graphs); }
+    public static void rebuild(Map<ResourceLocation, DialogGraph> graphs) {
+        current = build(graphs);
+        current.quests.forEach((id, q) -> q.steps.forEach((number, step) -> LAST_SEEN.put(id + "@" + number, step.ref().graph())));
+    }
+
+    /** The dialog each step was in when it was last there. */
+    private static final Map<String, ResourceLocation> LAST_SEEN = new HashMap<>();
+
+    /** Whether a step that isn't there may come back, because the file it is in can't be read just now. */
+    static boolean outOfReach(String quest, int step) {
+        ResourceLocation in = LAST_SEEN.get(quest + "@" + step);
+        return in != null ? DialogManager.get().isDamaged(in) : DialogManager.get().anyDamaged();
+    }
 
     public static QuestIndex build(Map<ResourceLocation, DialogGraph> graphs) {
         QuestIndex index = new QuestIndex();
@@ -161,9 +189,9 @@ public final class QuestIndex {
                     }
                     q.start = s;
                     q.startRef = ref;
-                    put(q, new Step(ref, QuestNode.FIRST_STEP, s.stage(), wired(g, s.id())));
+                    put(q, Step.of(ref, QuestNode.FIRST_STEP, s.stage(), wired(g, s.id()), !s.incomplete()));
                 }
-                case QuestStepNode s -> put(of(s.quest()), new Step(ref, s.step(), s.stage(), wired(g, s.id())));
+                case QuestStepNode s -> put(of(s.quest()), Step.of(ref, s.step(), s.stage(), wired(g, s.id()), !s.incomplete()));
                 case QuestEndNode e -> of(e.quest()).ends.add(new End(ref, e, rewards(g, e.id()), 0));
                 case QuestFailNode f -> of(f.quest()).fails.add(new Fail(ref, f));
                 default -> {}

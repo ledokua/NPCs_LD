@@ -100,7 +100,7 @@ public final class JournalPrefs {
         version++;
         try {
             Files.createDirectories(file().getParent());
-            Files.writeString(file(), GSON.toJson(get()));
+            net.ledok.npcsld.util.LocalFiles.write(file(), GSON.toJson(get()));
         } catch (IOException e) {
             NpcsLd.LOGGER.warn("Could not save the journal's settings", e);
         }

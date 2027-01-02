@@ -25,7 +25,7 @@ public final class DamageTally {
 
     public static void record(ServerPlayer attacker, Entity victim, float amount) {
         long tenths = Math.round(amount * 10);
-        if (tenths <= 0) return;
+        if (tenths <= 0 || !net.ledok.npcsld.util.RealPlayers.is(attacker)) return;
         Map<String, Long> m = TENTHS.computeIfAbsent(attacker.getUUID(), u -> new ConcurrentHashMap<>());
         m.merge(ANY, tenths, Long::sum);
         m.merge(BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType()).toString(), tenths, Long::sum);

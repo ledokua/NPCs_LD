@@ -19,7 +19,6 @@ import net.minecraft.util.profiling.ProfilerFiller;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -116,7 +115,7 @@ public final class QuestTemplates extends SimpleJsonResourceReloadListener {
         if (dir == null || !id.getNamespace().equals(DialogManager.CONFIG_NAMESPACE)) throw new IOException("Templates are saved under config: only");
         Path file = LocalFiles.file(dir, id.getPath());
         Files.createDirectories(file.getParent());
-        Files.writeString(file, DialogManager.GSON.toJson(Template.CODEC.encodeStart(DialogManager.ops(), template).getOrThrow()), StandardCharsets.UTF_8);
+        LocalFiles.write(file, DialogManager.GSON.toJson(Template.CODEC.encodeStart(DialogManager.ops(), template).getOrThrow()));
         reloadLocal();
     }
 

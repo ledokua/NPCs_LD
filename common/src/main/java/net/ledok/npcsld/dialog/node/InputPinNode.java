@@ -7,7 +7,6 @@ import net.ledok.npcsld.dialog.NodePos;
 import net.ledok.npcsld.dialog.PortDef;
 
 import java.util.List;
-import java.util.Locale;
 
 /**
  * An input pin inside a {@link GroupNode}'s sub-graph. Each input pin becomes an input port on the group node
@@ -16,8 +15,7 @@ import java.util.Locale;
  * readable from the pin's {@code out} inside).
  */
 public final class InputPinNode extends GraphNode {
-    static final Codec<PortDef.Kind> KIND_CODEC = Codec.STRING.xmap(
-            s -> PortDef.Kind.valueOf(s.toUpperCase(Locale.ROOT)), k -> k.name().toLowerCase(Locale.ROOT));
+    static final Codec<PortDef.Kind> KIND_CODEC = net.ledok.npcsld.util.Codecs.lowercaseEnum(PortDef.Kind.class);
 
     public static final MapCodec<InputPinNode> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             Common.CODEC.forGetter(n -> n.common),

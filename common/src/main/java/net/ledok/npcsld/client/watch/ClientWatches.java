@@ -86,7 +86,7 @@ public final class ClientWatches {
         boolean down = switch (key.getType()) {
             case KEYSYM -> InputConstants.isKeyDown(window, key.getValue());
             case MOUSE -> org.lwjgl.glfw.GLFW.glfwGetMouseButton(window, key.getValue()) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
-            default -> false;
+            case SCANCODE -> km.isDown(); // GLFW has no code to ask it by; only while no screen is open
         };
         if (!down) {
             downSince = -1;

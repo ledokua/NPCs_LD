@@ -53,7 +53,7 @@ public final class TrinketsClient implements NpcsLdClientAddon {
                         (c, v) -> new EquippedCondition(c.slot(), c.item(), c.count(), Boolean.parseBoolean(v), c.data())),
                 new Field<>("data (picker fills it; JSON patch)", Field.Kind.JSON, List.of(),
                         c -> c.data().map(Forms::patchToJson).orElse(""),
-                        (c, v) -> new EquippedCondition(c.slot(), c.item(), c.count(), c.matchData(), Forms.patchFromJson(v)))));
+                        (c, v) -> new EquippedCondition(c.slot(), c.item(), c.count(), c.matchData(), Forms.patchOr(v, c.data())))));
 
         Forms.action(GIVE, "give trinket (into a slot)",
                 () -> new GiveTrinketAction(BuiltInRegistries.ITEM.wrapAsHolder(Items.BREAD), "", 1, Optional.empty()), Form.of(
@@ -67,10 +67,10 @@ public final class TrinketsClient implements NpcsLdClientAddon {
                         GiveTrinketAction::slot,
                         (a, v) -> new GiveTrinketAction(a.item(), v.trim(), a.count(), a.data())),
                 new Field<>("count", Field.Kind.INT, List.of(), a -> String.valueOf(a.count()),
-                        (a, v) -> new GiveTrinketAction(a.item(), a.slot(), Math.max(1, Parse.intOr(v, a.count())), a.data())),
+                        (a, v) -> new GiveTrinketAction(a.item(), a.slot(), Math.max(1, Math.min(99, Parse.intOr(v, a.count()))), a.data())),
                 new Field<>("data (picker fills it; JSON patch)", Field.Kind.JSON, List.of(),
                         a -> a.data().map(Forms::patchToJson).orElse(""),
-                        (a, v) -> new GiveTrinketAction(a.item(), a.slot(), a.count(), Forms.patchFromJson(v)))));
+                        (a, v) -> new GiveTrinketAction(a.item(), a.slot(), a.count(), Forms.patchOr(v, a.data())))));
 
         Forms.action(MODIFY_SLOTS, "extra trinket slots",
                 () -> new ModifySlotsAction("hand/ring", "dialog", 1), Form.of(

@@ -135,6 +135,9 @@ public final class QuestChecks {
             } else if (c instanceof WaitOnlyCondition && !(c instanceof CountingCondition)) {
                 out.accept(Severity.ERROR, at + "this condition only works inside a Wait For node");
             }
+            if (c instanceof net.ledok.npcsld.dialog.condition.EntityKilledCondition && QuestSettings.get().shareKills() > 0) {
+                out.accept(Severity.WARNING, at + "'entity_killed' counts the player's own kills only, whatever 'share_kills' says; 'kill' counts shared ones too");
+            }
             if (o.handIn() && !(c instanceof net.ledok.npcsld.dialog.condition.ItemCondition)) {
                 out.accept(Severity.WARNING, at + "'hand_in' is for an item condition; here it does nothing");
             }

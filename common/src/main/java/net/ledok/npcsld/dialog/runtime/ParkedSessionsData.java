@@ -4,15 +4,16 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.ledok.npcsld.NpcsLd;
 import net.ledok.npcsld.dialog.PlayerFlagsData;
+import net.ledok.npcsld.util.ModData;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,7 +34,7 @@ import java.util.UUID;
  * lets the interruptions nest (quest → shopkeeper → the shopkeeper's own wait → …): resuming unwinds
  * newest-first.
  */
-public final class ParkedSessionsData extends SavedData {
+public final class ParkedSessionsData extends ModData {
     private static final String NAME = PlayerFlagsData.DATA_DIR + "/parked";
     /** Beyond this many parked conversations for one player the oldest is dropped; a quest's own walks don't count, since the quest hangs on them. */
     private static final int MAX_PARKED = 8;
@@ -73,6 +74,9 @@ public final class ParkedSessionsData extends SavedData {
                 Codec.STRING.optionalFieldOf("port").forGetter(Parked::port)
         ).apply(i, Parked::new));
 
+        /** A quest's own line, put away before it was ever shown. */
+        private boolean unsaid() { return errand.isPresent() && fresh; }
+
         /** Another walk of the same quest, from when the quest stood elsewhere: it will never be gone on with. */
         private boolean outdates(Parked other) {
             return errand.isPresent() && other.errand.isPresent() && !errand.equals(other.errand) && quest(errand.get()).equals(quest(other.errand.get()));
@@ -85,10 +89,10 @@ public final class ParkedSessionsData extends SavedData {
     private final Map<UUID, List<Parked>> parked = new HashMap<>();
 
     public static ParkedSessionsData get(MinecraftServer server) {
-        PlayerFlagsData.ensureDataDir(server);
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new Factory<>(ParkedSessionsData::new, ParkedSessionsData::load, null), NAME);
+        return open(server, NAME, ParkedSessionsData::new, ParkedSessionsData::load);
     }
+
+    public static void onDisconnect(MinecraftServer server, UUID player) { get(server).playerLeaves(server, NAME, player); }
 
     static ParkedSessionsData load(CompoundTag tag, HolderLookup.Provider provider) {
         ParkedSessionsData data = new ParkedSessionsData();
@@ -113,25 +117,34 @@ public final class ParkedSessionsData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
         CompoundTag players = new CompoundTag();
-        // A quest's walk that is on somebody's screen this moment: were the server to stop dead, nobody would take it up again.
-        Map<UUID, List<Parked>> all = new HashMap<>(parked);
-        DialogSessions.errands().forEach((uuid, p) -> {
-            List<Parked> stack = new ArrayList<>(all.getOrDefault(uuid, List.of()));
-            stack.add(p);
-            all.put(uuid, stack);
-        });
-        all.forEach((uuid, stack) -> {
-            net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
-            for (Parked p : stack) Parked.CODEC.encodeStart(NbtOps.INSTANCE, p).result().ifPresent(list::add);
-            if (!list.isEmpty()) players.put(uuid.toString(), list);
-        });
+        java.util.Set<UUID> all = new java.util.HashSet<>(parked.keySet());
+        all.addAll(DialogSessions.unfinished());
+        for (UUID uuid : all) {
+            Tag list = savePlayer(uuid);
+            if (list != null) players.put(uuid.toString(), list);
+        }
         tag.put("players", players);
+        wroteUnfinished = !DialogSessions.unfinished().isEmpty();
         return tag;
     }
 
-    /** Walks under way change without a word to this; they are few and short. */
+    /** The file names a conversation as put away that was still going on: once it is over, the file has to say so. */
+    private boolean wroteUnfinished;
+
+    /** With the conversation that waits, or the quest's walk that is on the screen, this moment: were the server to stop dead, nobody would take it up again. */
     @Override
-    public boolean isDirty() { return super.isDirty() || DialogSessions.hasErrands(); }
+    protected @Nullable Tag savePlayer(UUID player) {
+        List<Parked> stack = new ArrayList<>(parked.getOrDefault(player, List.of()));
+        Parked now = DialogSessions.unfinished(player);
+        if (now != null) stack.add(now);
+        net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+        for (Parked p : stack) Parked.CODEC.encodeStart(NbtOps.INSTANCE, p).result().ifPresent(list::add);
+        return list.isEmpty() ? null : list;
+    }
+
+    /** What is under way changes without a word to this. */
+    @Override
+    public boolean isDirty() { return super.isDirty() || wroteUnfinished || !DialogSessions.unfinished().isEmpty(); }
 
     /** For tests: every player's stack, oldest first. */
     public Map<UUID, List<Parked>> view() { return Map.copyOf(parked); }
@@ -162,6 +175,28 @@ public final class ParkedSessionsData extends SavedData {
         if (stack.isEmpty()) parked.remove(player);
         setDirty();
         return out;
+    }
+
+    /** Whether a quest has something to say that it never got to. */
+    public boolean hasUnsaid(UUID player) {
+        return parked.getOrDefault(player, List.of()).stream()
+                .anyMatch(p -> p.unsaid() && net.ledok.npcsld.dialog.DialogManager.get().isWhole(p.graph()));
+    }
+
+    /** What quests never got to say comes next, before what is on top now. */
+    void raiseUnsaid(UUID player) {
+        List<Parked> stack = parked.get(player);
+        if (stack == null) return;
+        stack.sort(java.util.Comparator.comparing(Parked::unsaid)); // stable: false before true, and the last is the top
+        setDirty();
+    }
+
+    /** Back under everything else: records whose dialog can't be read just now. */
+    void putBack(UUID player, List<Parked> newestFirst) {
+        if (newestFirst.isEmpty()) return;
+        List<Parked> stack = parked.computeIfAbsent(player, u -> new ArrayList<>());
+        for (Parked p : newestFirst) stack.add(0, p);
+        setDirty();
     }
 
     /** Remove-and-return the top record: consumed by the restore attempt whether or not it succeeds. */

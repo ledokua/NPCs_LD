@@ -48,7 +48,7 @@ public final class RailPinWidget extends Widget {
         int accent = bool ? 0xFFFFB703 : left ? 0xFFFFD166 : 0xFFF4845F;
         add(Shapes.rect(left ? 0 : W - 2.5f, 0, 2.5f, H).fill(accent));
         add(TextNode.of(pin.id()).at(left ? 6 : W - 6, 5.5f).align(left ? TextNode.Align.LEFT : TextNode.Align.RIGHT)
-                .color(0xFFE0E0E0).scale(0.7f).maxWidth((int) ((W - 12) / 0.7f)).pickable(false));
+                .color(0xFFE0E0E0).scale(0.7f).maxWidth((int) (W - 12)).ellipsis(true).pickable(false));
         port = new PortWidget(view, pin.id(), pin.ports().get(0));
         float px = left ? W : 0; // the dot sits on the inner edge, toward the canvas
         port.at(px - PortWidget.SIZE / 2, H / 2 - PortWidget.SIZE / 2);
